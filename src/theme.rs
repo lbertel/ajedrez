@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Color32, FontData, FontDefinitions, FontFamily, FontId, Rgba, RichText, TextStyle,
-    ThemePreference, Ui, Visuals, vec2,
+    self, Color32, FontData, FontDefinitions, FontFamily, FontId, Rgba, RichText, Stroke,
+    TextStyle, ThemePreference, Ui, Visuals, vec2,
 };
 
 use crate::system_theme::Palette;
@@ -201,6 +201,14 @@ pub fn fonts() -> FontDefinitions {
 pub fn primary_button(ui: &Ui, text: String) -> egui::Button<'static> {
     let selection = &ui.visuals().selection;
     egui::Button::new(RichText::new(text).color(selection.stroke.color)).fill(selection.bg_fill)
+}
+
+/// Botón de una acción que pierde datos: solo texto y borde, para no competir con el principal.
+pub fn danger_button(ui: &Ui, text: String) -> egui::Button<'static> {
+    let color = ui.visuals().error_fg_color;
+    egui::Button::new(RichText::new(text).color(color))
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::new(1.0, color.gamma_multiply(0.6)))
 }
 
 /// Texto secundario, legible en los dos temas.

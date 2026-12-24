@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use eframe::egui::{
-    self, Align, ComboBox, Context, Frame, Grid, Id, Key, Layout, Modal, ScrollArea, Slider,
-    TextEdit, TextStyle, ThemePreference, Ui,
+    self, Align, Button, ComboBox, Context, Frame, Grid, Id, Key, Layout, Modal, ScrollArea,
+    Slider, TextEdit, TextStyle, ThemePreference, Ui, Vec2, vec2,
 };
 
 use crate::{
@@ -13,7 +13,7 @@ use crate::{
     pgn::Entry,
     play::{MAX_ELO, MAX_LEVEL, MIN_ELO, Settings, Side, Strength, TimeControl},
     review::{self, Limit},
-    theme::{primary_button, secondary},
+    theme::{danger_button, primary_button, secondary},
 };
 
 /// Respuesta de un diálogo en este cuadro; `None` mientras siga abierto.
@@ -23,6 +23,9 @@ pub struct Cancelled;
 
 const TIMES: [(u32, u32); 6] = [(60, 0), (180, 2), (300, 0), (600, 5), (900, 10), (1800, 0)];
 
+/// Tamaño mínimo de los botones de los diálogos, fácil de acertar con el ratón.
+const BUTTON_SIZE: Vec2 = vec2(92.0, 34.0);
+
 /// Dibuja el diálogo; `content` devuelve la respuesta de sus propios botones.
 fn dialog<T>(
     ctx: &Context,
@@ -30,7 +33,7 @@ fn dialog<T>(
     width: f32,
     content: impl FnOnce(&mut Ui) -> Answer<T>,
 ) -> Answer<T> {
-    let frame = Frame::popup(&ctx.global_style()).inner_margin(20);
+    let frame = Frame::popup(&ctx.global_style()).inner_margin(24);
     let modal = Modal::new(Id::unique("dialog"))
         .frame(frame)
         .show(ctx, |ui| {
@@ -43,7 +46,8 @@ fn dialog<T>(
     modal.inner.or(closed.then_some(Err(Cancelled)))
 }
 
-/// Fila de botones alineada a la derecha, con el principal en el extremo.
+/// Fila de botones alineada a la derecha, con el principal en el extremo. Los de `extra` van
+/// a la izquierda, separados para no pulsarlos por error.
 /// Devuelve `Some(Ok(()))` si se acepta.
 fn buttons(
     ui: &mut Ui,
@@ -52,19 +56,24 @@ fn buttons(
     enabled: bool,
     extra: impl FnOnce(&mut Ui),
 ) -> Answer<()> {
-    ui.add_space(12.0);
+    ui.add_space(18.0);
     let mut answer = None;
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    let row = vec2(ui.available_width(), BUTTON_SIZE.y);
+    ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
         // Intro acepta, salvo si hay un control con el foco que la use para lo suyo.
         let enter = !ui.egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(Key::Enter));
-        let button = ui.add_enabled(enabled, primary_button(ui, i18n.tr(accept)));
+        let button = ui.add_enabled(
+            enabled,
+            primary_button(ui, i18n.tr(accept)).min_size(BUTTON_SIZE),
+        );
         if button.clicked() || (enter && enabled) {
             answer = Some(Ok(()));
         }
-        if ui.button(i18n.tr("action-cancel")).clicked() {
+        let cancel = Button::new(i18n.tr("action-cancel")).min_size(BUTTON_SIZE);
+        if ui.add(cancel).clicked() {
             answer = Some(Err(Cancelled));
         }
-        extra(ui);
+        ui.with_layout(Layout::left_to_right(Align::Center), extra);
     });
     answer
 }
@@ -301,13 +310,27 @@ pub enum Unsaved {
     Discard,
 }
 
-/// Aviso antes de perder los cambios de la partida.
-pub fn unsaved(ctx: &Context, i18n: &I18n, can_save: bool) -> Answer<Unsaved> {
-    dialog(ctx, &i18n.tr("unsaved-title"), 420.0, |ui| {
-        ui.label(i18n.tr("unsaved-text"));
+/// Aviso antes de perder los cambios de la partida entre `white` y `black`.
+pub fn unsaved(
+    ctx: &Context,
+    i18n: &I18n,
+    (white, black): (String, String),
+    quitting: bool,
+    can_save: bool,
+) -> Answer<Unsaved> {
+    let title = if quitting {
+        "unsaved-title-quit"
+    } else {
+        "unsaved-title"
+    };
+    dialog(ctx, &i18n.tr(title), 460.0, |ui| {
+        let args = [("white", white.into()), ("black", black.into())];
+        ui.label(i18n.tr_with("unsaved-text", &args));
+        ui.label(secondary(ui, i18n.tr("unsaved-warning")));
         let mut discard = false;
-        let answer = buttons(ui, i18n, "action-save", can_save, |ui| {
-            discard = ui.button(i18n.tr("action-discard")).clicked();
+        let answer = buttons(ui, i18n, "action-save-file", can_save, |ui| {
+            let button = danger_button(ui, i18n.tr("action-discard"));
+            discard = ui.add(button.min_size(BUTTON_SIZE)).clicked();
         });
         if discard {
             return Some(Ok(Unsaved::Discard));

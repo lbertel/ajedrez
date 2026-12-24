@@ -83,7 +83,8 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 ## 8. Interfaz
 
 - Barra de menús con todas las acciones y sus atajos; F1 muestra la lista de atajos.
-- Antes de perder jugadas sin guardar (partida nueva, abrir, pegar, jugar o salir) se pregunta si guardar, descartar o cancelar.
+- Antes de perder jugadas sin guardar (partida nueva, abrir, pegar, jugar o salir) se pregunta si guardar, no guardar o cancelar.
+  - El aviso dice de qué partida se trata, y «No guardar» va aparte y en rojo para no pulsarlo por error.
 - Los diálogos se cierran con Escape y su acción principal responde a Intro.
 - Tema claro, oscuro o el del sistema.
   - El del sistema toma los colores del escritorio (Nord, Catppuccin Frappé o cualquier otro que se añada), también para el tablero, y cambia al momento con el comando `tema`.

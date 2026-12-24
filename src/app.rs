@@ -1236,7 +1236,16 @@ impl App {
                     false
                 }
             },
-            Dialog::Unsaved(_) => match dialogs::unsaved(ctx, i18n, !self.files.is_busy()) {
+            Dialog::Unsaved(action) => match dialogs::unsaved(
+                ctx,
+                i18n,
+                (
+                    self.player_name(Color::White),
+                    self.player_name(Color::Black),
+                ),
+                matches!(action, Action::Quit),
+                !self.files.is_busy(),
+            ) {
                 None => true,
                 Some(answer) => {
                     let Dialog::Unsaved(action) = dialog else {
