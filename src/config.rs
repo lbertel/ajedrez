@@ -24,6 +24,8 @@ pub struct Config {
     pub play: Settings,
     /// Límite de la revisión automática.
     pub review: Limit,
+    /// Finales de práctica ya resueltos.
+    pub solved: Vec<String>,
 }
 
 impl Default for Config {
@@ -35,6 +37,7 @@ impl Default for Config {
             theme: ThemePreference::System,
             play: Settings::default(),
             review: Limit::Depth(16),
+            solved: Vec::new(),
         }
     }
 }
@@ -95,6 +98,9 @@ impl Config {
                         config.review = limit;
                     }
                 }
+                "endgames" => {
+                    config.solved = value.split_whitespace().map(str::to_owned).collect();
+                }
                 _ => {}
             }
         }
@@ -129,6 +135,9 @@ impl Config {
         text.push_str(&format!(
             "theme = {theme}\nplay-side = {side}\nplay-strength = {strength}\nplay-time = {time}\n"
         ));
+        if !self.solved.is_empty() {
+            text.push_str(&format!("endgames = {}\n", self.solved.join(" ")));
+        }
         if let Some(language) = &self.language {
             text.push_str(&format!("language = {language}\n"));
         }
@@ -199,6 +208,7 @@ mod tests {
                 }),
             },
             review: Limit::Time(750),
+            solved: vec!["rook".to_owned(), "lucena".to_owned()],
         };
         assert_eq!(Config::parse(&config.to_text()), config);
     }

@@ -37,6 +37,14 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - El motor acepta tablas si va peor, o si la posición está igualada a partir de la jugada 30.
 - Durante la partida se pueden mirar las jugadas anteriores, pero el análisis está desactivado.
 
+### Practicar finales
+
+- Lista de 12 finales básicos, intermedios y avanzados, cada uno con su objetivo: ganar o hacer tablas.
+- Se juegan sin reloj contra el motor a su fuerza máxima; se pueden retirar jugadas y pedir una pista.
+- Al terminar dice si se ha logrado. Los de tablas también valen si se aguantan 20 jugadas sin quedar perdido.
+- Los finales resueltos se guardan en los ajustes. Un ejercicio no cuenta como partida sin guardar.
+- Funciona sin conexión.
+
 ## 4. Análisis en vivo
 
 - Barra de ventaja y evaluación numérica, en peones o como "mate en N".

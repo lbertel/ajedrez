@@ -20,13 +20,14 @@ use crate::{
     config::Config,
     dialogs::{self, PlayForm, ReviewForm, SettingsForm, Unsaved},
     editor::{After, Editor, EditorResponse},
+    endgames::{Goal, HOLD_MOVES, Practice},
     files::{FileEvent, Files, Source},
     game::{Game, NodeId, ROOT, Status},
     i18n::I18n,
     moves::MovesView,
     pgn::{self, Entry, ReadError},
     pieces::Pieces,
-    play::{Ending, Match, Settings, format_time},
+    play::{Ending, MAX_LEVEL, Match, Settings, Side, Strength, format_time},
     review::{Limit, Review, ReviewResponse, graph_height},
     system_theme::{self, Palette},
     theme::{self, BoardColors, primary_button, secondary},
@@ -54,6 +55,7 @@ const fn ctrl(key: Key) -> KeyboardShortcut {
 enum Command {
     New,
     Play,
+    Practice,
     Open,
     Save,
     Quit,
@@ -75,9 +77,10 @@ enum Command {
 }
 
 impl Command {
-    const ALL: [Command; 20] = [
+    const ALL: [Command; 21] = [
         Command::New,
         Command::Play,
+        Command::Practice,
         Command::Open,
         Command::Save,
         Command::Quit,
@@ -103,6 +106,7 @@ impl Command {
         match self {
             Command::New => "action-new-game",
             Command::Play => "action-play",
+            Command::Practice => "action-practice",
             Command::Open => "action-open",
             Command::Save => "action-save-as",
             Command::Quit => "action-quit",
@@ -128,6 +132,7 @@ impl Command {
         Some(match self {
             Command::New => ctrl(Key::N),
             Command::Play => ctrl(Key::J),
+            Command::Practice => plain(Key::P),
             Command::Open => ctrl(Key::O),
             Command::Save => ctrl(Key::S),
             Command::Quit => ctrl(Key::Q),
@@ -161,6 +166,8 @@ enum Action {
         settings: Settings,
         from_current: bool,
     },
+    /// Practicar el final con este índice.
+    Practice(usize),
     /// Usar la posición del editor.
     Use {
         position: Chess,
@@ -169,8 +176,15 @@ enum Action {
     Quit,
 }
 
+/// Cómo seguir después de practicar un final.
+enum PracticeChoice {
+    Start(usize),
+    Run(Command),
+}
+
 enum Dialog {
     Play(PlayForm),
+    Endgames,
     Review(ReviewForm),
     Settings(SettingsForm),
     Shortcuts,
@@ -191,6 +205,8 @@ pub struct App {
     saved_revision: u64,
     /// Partida contra el motor, en curso o recién terminada.
     versus: Option<Match>,
+    /// Final que se practica en `versus`.
+    practice: Option<Practice>,
     /// Presente mientras se edita la posición; la partida no cambia hasta terminar.
     editor: Option<Editor>,
     board: BoardView,
@@ -231,6 +247,7 @@ impl App {
             saved_revision: game.revision(),
             game,
             versus: None,
+            practice: None,
             editor: None,
             board: BoardView::default(),
             captured: Pieces::default(),
@@ -280,9 +297,18 @@ impl App {
                 self.notice = None;
                 ctx.request_repaint();
             }
+            if let Some(practice) = &self.practice
+                && practice.endgame().goal == Goal::Draw
+                && versus.draw_if_held(&mut self.game, HOLD_MOVES, now)
+            {
+                ctx.request_repaint();
+            }
             if let Some(tick) = versus.next_tick(now) {
                 ctx.request_repaint_after(tick);
             }
+        }
+        if self.record_practice() {
+            self.config.save();
         }
     }
 
@@ -314,7 +340,10 @@ impl App {
     }
 
     fn is_modified(&self) -> bool {
-        self.game.has_moves() && self.game.revision() != self.saved_revision
+        // Un ejercicio se repite muchas veces: no se pregunta si guardarlo.
+        self.practice.is_none()
+            && self.game.has_moves()
+            && self.game.revision() != self.saved_revision
     }
 
     fn is_enabled(&self, command: Command) -> bool {
@@ -352,6 +381,7 @@ impl App {
         match command {
             Command::New => self.request(Action::New, ctx),
             Command::Play => self.open_play(false),
+            Command::Practice => self.dialog = Some(Dialog::Endgames),
             Command::Open => self.request(Action::Open, ctx),
             Command::Save => self.save(None, ctx),
             Command::Quit => self.request(Action::Quit, ctx),
@@ -436,6 +466,7 @@ impl App {
                 settings,
                 from_current,
             } => self.start_match(settings, from_current, ctx),
+            Action::Practice(index) => self.start_practice(index, ctx),
             Action::Use { position, after } => {
                 let resume = self.close_editor();
                 self.set_game(Game::from_position(position));
@@ -463,7 +494,7 @@ impl App {
         if position == *self.game.position() {
             // Sin cambios se conserva la partida, con sus jugadas.
             let resume = self.close_editor();
-            self.versus = None;
+            self.leave_match();
             self.after_edit(after, resume, ctx);
         } else {
             // El editor sigue abierto hasta que se acepte perder la partida.
@@ -502,6 +533,7 @@ impl App {
         self.saved_revision = game.revision();
         self.game = game;
         self.versus = None;
+        self.practice = None;
         self.editor = None;
         self.review = None;
         self.board.reset();
@@ -515,6 +547,56 @@ impl App {
         } else {
             Game::new()
         };
+        self.launch_match(game, settings, ctx);
+        if self.config.play != settings {
+            self.config.play = settings;
+            self.config.save();
+        }
+    }
+
+    fn start_practice(&mut self, index: usize, ctx: &Context) {
+        let practice = Practice::new(index);
+        let endgame = practice.endgame();
+        let settings = Settings {
+            side: endgame.human().fold_wb(Side::White, Side::Black),
+            strength: Strength::Level(MAX_LEVEL),
+            time: None,
+        };
+        let mut game = Game::from_position(endgame.position());
+        game.set_header("Event", &self.i18n.tr(&endgame.name_key()));
+        self.launch_match(game, settings, ctx);
+        self.practice = Some(practice);
+    }
+
+    /// Apunta el final como resuelto si se acaba de lograr. Devuelve si hay que guardarlo.
+    fn record_practice(&mut self) -> bool {
+        let (Some(practice), Some(versus)) = (&mut self.practice, &self.versus) else {
+            return false;
+        };
+        let Some(ending) = versus.ending().filter(|_| !practice.recorded) else {
+            return false;
+        };
+        practice.recorded = true;
+        let endgame = practice.endgame();
+        let solved = &mut self.config.solved;
+        let is_new = endgame.goal.is_met(ending, versus.human())
+            && !solved.iter().any(|id| id == endgame.id);
+        if is_new {
+            solved.push(endgame.id.to_owned());
+        }
+        is_new
+    }
+
+    /// La partida pasa a ser un árbol normal, para analizarla o cambiarla.
+    fn leave_match(&mut self) {
+        self.versus = None;
+        if self.practice.take().is_some() {
+            // Lo que se añada desde aquí sí se avisa.
+            self.saved_revision = self.game.revision();
+        }
+    }
+
+    fn launch_match(&mut self, game: Game, settings: Settings, ctx: &Context) {
         self.set_game(game);
         self.analysis.stop();
         let versus = Match::start(
@@ -526,14 +608,10 @@ impl App {
         );
         self.board.show_from(versus.human());
         self.versus = Some(versus);
-        if self.config.play != settings {
-            self.config.play = settings;
-            self.config.save();
-        }
     }
 
     fn start_review(&mut self, limit: Limit, ctx: &Context) {
-        self.versus = None;
+        self.leave_match();
         // Un solo motor a la vez.
         self.analysis.stop();
         let engine = Path::new(&self.config.engine);
@@ -546,7 +624,7 @@ impl App {
 
     fn toggle_analysis(&mut self, ctx: &Context) {
         // Al analizar, la partida terminada pasa a ser un árbol normal.
-        self.versus = None;
+        self.leave_match();
         self.analysis.toggle(&self.config, ctx);
     }
 
@@ -694,7 +772,7 @@ impl App {
             (
                 "menu-game",
                 &[
-                    &[Command::New, Command::Play],
+                    &[Command::New, Command::Play, Command::Practice],
                     &[Command::Open, Command::Save],
                     &[Command::Quit],
                 ],
@@ -877,6 +955,8 @@ impl App {
             self.icon_button(ui, Command::Analysis, analysis);
             let review = Button::new(self.i18n.tr(Command::Review.key()));
             self.icon_button(ui, Command::Review, review);
+            let practice = Button::new(self.i18n.tr(Command::Practice.key()));
+            self.icon_button(ui, Command::Practice, practice);
         });
         self.review_panel(ui);
         if !self.analysis.is_active() {
@@ -911,6 +991,20 @@ impl App {
     }
 
     fn match_panel(&mut self, ui: &mut Ui) {
+        if let (Some(practice), Some(versus)) = (&self.practice, &self.versus)
+            && let Some(ending) = versus.ending()
+            && !matches!(ending, Ending::EngineFailed(_))
+        {
+            let action = self.practice_result(ui, practice, ending, versus.human());
+            match action {
+                Some(PracticeChoice::Start(index)) => {
+                    self.request(Action::Practice(index), ui.ctx());
+                }
+                Some(PracticeChoice::Run(command)) => self.run(command, ui.ctx()),
+                None => {}
+            }
+            return;
+        }
         let Some(versus) = &mut self.versus else {
             return;
         };
@@ -963,8 +1057,30 @@ impl App {
             return;
         }
 
+        if let Some(practice) = &mut self.practice {
+            let endgame = practice.endgame();
+            Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.heading(i18n.tr(&endgame.name_key()));
+                let moves = [("moves", HOLD_MOVES.into())];
+                let key = match endgame.goal {
+                    Goal::Win => "practice-win",
+                    Goal::Draw => "practice-draw",
+                };
+                ui.label(i18n.tr_with(key, &moves));
+                if practice.hint {
+                    ui.label(secondary(ui, i18n.tr(&endgame.hint_key())));
+                } else if ui.button(i18n.tr("action-hint")).clicked() {
+                    practice.hint = true;
+                }
+            });
+            ui.add_space(4.0);
+        }
+        let practicing = self.practice.as_ref().map(|practice| practice.index);
+
         let mut resign = false;
         let mut offer = false;
+        let mut repeat = false;
         let mut take_back = false;
         ui.horizontal_wrapped(|ui| {
             let enabled = versus.can_take_back(&self.game);
@@ -972,6 +1088,10 @@ impl App {
                 .add_enabled(enabled, Button::new(i18n.tr("action-take-back")))
                 .on_disabled_hover_text(i18n.tr("take-back-disabled"))
                 .clicked();
+            if practicing.is_some() {
+                repeat = ui.button(i18n.tr("action-repeat")).clicked();
+                return;
+            }
             let enabled = versus.can_offer_draw(&self.game);
             offer = ui
                 .add_enabled(enabled, Button::new(i18n.tr("action-offer-draw")))
@@ -979,7 +1099,9 @@ impl App {
                 .clicked();
             resign = ui.button(i18n.tr("action-resign")).clicked();
         });
-        if take_back {
+        if let Some(index) = practicing.filter(|_| repeat) {
+            self.request(Action::Practice(index), ui.ctx());
+        } else if take_back {
             self.run(Command::Undo, ui.ctx());
         } else if resign {
             self.dialog = Some(Dialog::Resign);
@@ -987,6 +1109,64 @@ impl App {
             let name = versus.engine_name().to_owned();
             self.info("notice-draw-declined", &[("engine", name.into())]);
         }
+    }
+
+    /// Si se ha logrado el objetivo del final, por qué, y cómo seguir.
+    fn practice_result(
+        &self,
+        ui: &mut Ui,
+        practice: &Practice,
+        ending: &Ending,
+        human: Color,
+    ) -> Option<PracticeChoice> {
+        let i18n = &self.i18n;
+        let endgame = practice.endgame();
+        let success = endgame.goal.is_met(ending, human);
+        Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(secondary(ui, i18n.tr(&endgame.name_key())));
+            ui.heading(i18n.tr(if success {
+                "practice-solved"
+            } else {
+                "practice-failed"
+            }));
+            let (result, reason) = ending_texts(ending, i18n);
+            ui.label(format!("{result}. {reason}"));
+            if !success {
+                ui.label(secondary(ui, i18n.tr(&endgame.hint_key())));
+            }
+        });
+        ui.add_space(4.0);
+        let mut choice = None;
+        ui.horizontal_wrapped(|ui| {
+            let next = practice.next(&self.config.solved).filter(|_| success);
+            if let Some(next) = next
+                && ui
+                    .add(primary_button(ui, i18n.tr("action-next-endgame")))
+                    .clicked()
+            {
+                choice = Some(PracticeChoice::Start(next));
+            }
+            let repeat = i18n.tr("action-repeat");
+            let repeat = if success {
+                Button::new(repeat)
+            } else {
+                primary_button(ui, repeat)
+            };
+            if ui.add(repeat).clicked() {
+                choice = Some(PracticeChoice::Start(practice.index));
+            }
+            for (command, enabled) in [
+                (Command::Review, self.game.has_moves()),
+                (Command::Practice, true),
+            ] {
+                let button = Button::new(i18n.tr(command.key()));
+                if ui.add_enabled(enabled, button).clicked() {
+                    choice = Some(PracticeChoice::Run(command));
+                }
+            }
+        });
+        choice
     }
 
     fn board_area(&mut self, ui: &mut Ui) {
@@ -1189,6 +1369,15 @@ impl App {
                             from_current: form.from_current,
                         };
                         self.request(action, ctx);
+                    }
+                    false
+                }
+            },
+            Dialog::Endgames => match dialogs::endgames(ctx, i18n, &self.config.solved) {
+                None => true,
+                Some(answer) => {
+                    if let Ok(index) = answer {
+                        self.request(Action::Practice(index), ctx);
                     }
                     false
                 }
@@ -1546,13 +1735,56 @@ mod tests {
         assert_eq!(panel(&h), egui::Visuals::dark().panel_fill);
     }
 
+    /// Con el motor real; se omite si no está instalado.
+    #[test]
+    fn practices_an_endgame_until_mate() {
+        if !Path::new(crate::config::DEFAULT_ENGINE).exists() {
+            eprintln!("omitida: no hay motor");
+            return;
+        }
+        let mut h = Harness::new();
+        h.command(Command::Practice);
+        assert!(matches!(h.app.dialog, Some(Dialog::Endgames)));
+        h.app.dialog = None;
+        let ctx = h.ctx.clone();
+        h.app.perform(Action::Practice(0), &ctx);
+        h.frame(vec![]);
+        assert!(h.app.is_playing() && h.app.config.play == Settings::default());
+
+        // Torres en escalera: Th7, el rey se mueve por la octava y Ta8 es mate.
+        for (from, to) in [("h1", "h7"), ("a1", "a8")] {
+            let (from, to) = (from.parse().unwrap(), to.parse().unwrap());
+            let start = Instant::now();
+            while !h.app.versus.as_ref().unwrap().can_move(&h.app.game) {
+                assert!(start.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(10));
+                h.frame(vec![]);
+            }
+            let moves = h.app.game.moves_from(from);
+            let mv = moves.into_iter().find(|mv| mv.to() == to).unwrap();
+            let versus = h.app.versus.as_mut().unwrap();
+            assert!(versus.human_move(&mut h.app.game, mv, Instant::now()));
+        }
+        // Sin pasar por `tick`, que guardaría los ajustes del usuario.
+        assert!(h.app.record_practice());
+        assert_eq!(h.app.config.solved, ["ladder"]);
+        assert!(!h.app.record_practice(), "solo se apunta una vez");
+        h.frame(vec![]);
+        assert!(!h.app.is_modified());
+        // Al analizarla, las jugadas nuevas sí cuentan como cambios.
+        h.app.leave_match();
+        assert!(!h.app.is_modified());
+        h.app.game.touch();
+        assert!(h.app.is_modified());
+    }
+
     #[test]
     fn every_dialog_draws() {
         let mut h = Harness::new();
         h.command(Command::Settings);
         h.frame(vec![]);
         assert!(matches!(h.app.dialog, Some(Dialog::Settings(_))));
-        for dialog in [Dialog::Shortcuts, Dialog::Resign] {
+        for dialog in [Dialog::Shortcuts, Dialog::Resign, Dialog::Endgames] {
             h.app.dialog = Some(dialog);
             h.frame(vec![]);
             assert!(h.app.dialog.is_some());

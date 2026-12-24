@@ -23,6 +23,8 @@ const MOVE_TIME: Duration = Duration::from_secs(1);
 const DRAW_MIN_MOVE: u32 = 30;
 /// Ventaja, en centipeones, por debajo de la que la posición se considera igualada.
 const DRAW_MARGIN: i32 = 20;
+/// Desventaja, en centipeones, a partir de la que una posición se da por perdida.
+const LOST_MARGIN: i32 = 300;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -411,6 +413,21 @@ impl Match {
             self.declined = true;
         }
         accepts
+    }
+
+    /// Da las tablas a quien ha aguantado `moves` jugadas propias sin quedar perdido.
+    pub fn draw_if_held(&mut self, game: &mut Game, moves: u32, now: Instant) -> bool {
+        let played = game.position_at(self.tip).fullmoves().get() - game.start().fullmoves().get();
+        let holds = self.is_human_turn(game)
+            && played >= moves
+            && self.last_score.is_some_and(|score| match score {
+                Score::Mate { winner, .. } => winner == self.human,
+                Score::Cp(cp) => self.human.fold_wb(cp, -cp) > -LOST_MARGIN,
+            });
+        if holds {
+            self.finish(game, Ending::Agreement, now);
+        }
+        holds
     }
 
     /// Se puede retirar la última jugada propia; con reloj no, porque no sería justo.

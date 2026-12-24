@@ -4,11 +4,12 @@
 use std::path::Path;
 
 use eframe::egui::{
-    self, Align, Button, ComboBox, Context, Frame, Grid, Id, Key, Layout, Modal, ScrollArea,
-    Slider, TextEdit, TextStyle, ThemePreference, Ui, Vec2, vec2,
+    self, Align, Button, ComboBox, Context, Frame, Grid, Id, Key, Layout, Modal, RichText,
+    ScrollArea, Slider, TextEdit, TextStyle, ThemePreference, Ui, Vec2, vec2,
 };
 
 use crate::{
+    endgames::ENDGAMES,
     i18n::I18n,
     pgn::Entry,
     play::{MAX_ELO, MAX_LEVEL, MIN_ELO, Settings, Side, Strength, TimeControl},
@@ -393,6 +394,47 @@ pub fn games(ctx: &Context, i18n: &I18n, entries: &[Entry]) -> Answer<usize> {
         ui.add_space(12.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.button(i18n.tr("action-cancel")).clicked() {
+                answer = Some(Err(Cancelled));
+            }
+        });
+        answer
+    })
+}
+
+/// Lista de finales para practicar, con los ya resueltos marcados.
+pub fn endgames(ctx: &Context, i18n: &I18n, solved: &[String]) -> Answer<usize> {
+    let is_solved = |id: &str| solved.iter().any(|s| s == id);
+    dialog(ctx, &i18n.tr("endgames-title"), 460.0, |ui| {
+        let mut answer = None;
+        let done = ENDGAMES.iter().filter(|e| is_solved(e.id)).count();
+        let args = [("done", done.into()), ("total", ENDGAMES.len().into())];
+        ui.label(secondary(ui, i18n.tr("endgames-text")));
+        ui.label(secondary(ui, i18n.tr_with("endgames-progress", &args)));
+        ui.add_space(4.0);
+        let height = (ctx.content_rect().height() - 230.0).max(120.0);
+        ScrollArea::vertical().max_height(height).show(ui, |ui| {
+            ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
+                let mut level = None;
+                for (index, endgame) in ENDGAMES.iter().enumerate() {
+                    if level != Some(endgame.level) {
+                        level = Some(endgame.level);
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(i18n.tr(endgame.level.key())).strong());
+                    }
+                    let mark = if is_solved(endgame.id) { "✔" } else { "○" };
+                    let text = format!("{mark}  {}", i18n.tr(&endgame.name_key()));
+                    let goal = secondary(ui, i18n.tr(endgame.goal.key()));
+                    let button = Button::selectable(false, text).right_text(goal);
+                    if ui.add(button).clicked() {
+                        answer = Some(Ok(index));
+                    }
+                }
+            });
+        });
+        ui.add_space(12.0);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let cancel = Button::new(i18n.tr("action-cancel")).min_size(BUTTON_SIZE);
+            if ui.add(cancel).clicked() {
                 answer = Some(Err(Cancelled));
             }
         });

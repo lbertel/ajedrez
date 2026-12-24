@@ -176,3 +176,47 @@ review-hint = Choose a marked move to see what was better.
 review-annotate-hint = Adds the errors, evaluations and best moves to the game, to save them in the PGN.
 review-annotated = Game annotated
 notice-annotated = Annotations added. Save the game to keep them.
+
+action-practice = Practice endgames…
+action-hint = Show hint
+action-repeat = Try again
+action-next-endgame = Next endgame
+
+endgames-title = Practice endgames
+endgames-text = You play without a clock against the engine at full strength.
+endgames-progress = Solved: { $done } of { $total }
+endgame-level-basic = Basic
+endgame-level-intermediate = Intermediate
+endgame-level-advanced = Advanced
+endgame-goal-win = Win
+endgame-goal-draw = Draw
+
+practice-win = Goal: win by checkmate.
+practice-draw = Goal: draw, or hold for { $moves } moves without being lost.
+practice-solved = ✔ Solved!
+practice-failed = Not solved
+
+endgame-ladder = Two rooks mate
+endgame-ladder-hint = One rook closes a rank and the other checks on the next one. They take turns up to the edge.
+endgame-queen = Queen mate
+endgame-queen-hint = Box the king in with the queen a knight's move away and bring your king closer. Beware of stalemate.
+endgame-rook = Rook mate
+endgame-rook-hint = The rook cuts the king off and your king faces it. Check when the kings stand face to face.
+endgame-pawn-win = King and pawn: win the opposition
+endgame-pawn-win-hint = The king goes in front of the pawn. Save the pawn move so that your opponent has to move with the kings face to face.
+endgame-pawn-draw = King and pawn: defend
+endgame-pawn-draw-hint = Stay in front of the pawn. If you must step back, go straight back to take the opposition when the king advances.
+endgame-wrong-bishop = Bishop and rook pawn: defend
+endgame-wrong-bishop-hint = The bishop does not control the promotion square. Take your king to that corner and stay there.
+endgame-queen-pawn = Queen against a pawn on the seventh
+endgame-queen-pawn-hint = Use checks to force the king in front of its pawn. At that moment, bring your king closer.
+endgame-lucena = Lucena position
+endgame-lucena-hint = Drive the king away with a check and lift the rook to the fourth rank. It will be the bridge that blocks the checks.
+endgame-philidor = Philidor position
+endgame-philidor-hint = Keep the rook on the sixth rank. When the pawn reaches it, drop the rook back and check from behind.
+endgame-triangulation = Triangulation
+endgame-triangulation-hint = Reach the same position with your opponent to move: your king takes a three-move detour while theirs only has two.
+endgame-bishops = Two bishops mate
+endgame-bishops-hint = Bishops side by side form a barrier. With the king's help, drive the enemy king into a corner.
+endgame-bishop-knight = Bishop and knight mate
+endgame-bishop-knight-hint = Mate can only be forced in a corner of the bishop's colour. You have 50 moves.

@@ -4,6 +4,7 @@ mod board;
 mod config;
 mod dialogs;
 mod editor;
+mod endgames;
 mod engine;
 mod files;
 mod game;

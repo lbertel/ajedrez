@@ -176,3 +176,47 @@ review-hint = Elige una jugada marcada para ver qué había mejor.
 review-annotate-hint = Añade a la partida los errores, las evaluaciones y las mejores jugadas, para guardarlos en el PGN.
 review-annotated = Partida anotada
 notice-annotated = Anotaciones añadidas. Guarda la partida para conservarlas.
+
+action-practice = Practicar finales…
+action-hint = Ver pista
+action-repeat = Repetir
+action-next-endgame = Siguiente final
+
+endgames-title = Practicar finales
+endgames-text = Juegas sin reloj contra el motor a su fuerza máxima.
+endgames-progress = Resueltos: { $done } de { $total }
+endgame-level-basic = Básicos
+endgame-level-intermediate = Intermedios
+endgame-level-advanced = Avanzados
+endgame-goal-win = Ganar
+endgame-goal-draw = Tablas
+
+practice-win = Objetivo: ganar por jaque mate.
+practice-draw = Objetivo: hacer tablas, o aguantar { $moves } jugadas sin quedar perdido.
+practice-solved = ✔ ¡Conseguido!
+practice-failed = No conseguido
+
+endgame-ladder = Mate con dos torres
+endgame-ladder-hint = Una torre cierra una fila y la otra da jaque en la siguiente. Se turnan hasta el borde.
+endgame-queen = Mate con la dama
+endgame-queen-hint = Encierra al rey con la dama a salto de caballo de él y acerca tu rey. Cuidado con el ahogado.
+endgame-rook = Mate con una torre
+endgame-rook-hint = La torre corta el paso al rey y el tuyo se pone enfrente. Da jaque cuando estén cara a cara.
+endgame-pawn-win = Rey y peón: ganar la oposición
+endgame-pawn-win-hint = El rey va delante del peón. Guarda el avance del peón para que le toque mover al rival con los reyes enfrentados.
+endgame-pawn-draw = Rey y peón: defender
+endgame-pawn-draw-hint = Quédate delante del peón. Si tienes que retroceder, hazlo en línea recta para tomar la oposición cuando avance el rey.
+endgame-wrong-bishop = Alfil y peón de torre: defender
+endgame-wrong-bishop-hint = El alfil no controla la casilla de coronación. Lleva tu rey a esa esquina y no salgas.
+endgame-queen-pawn = Dama contra peón en séptima
+endgame-queen-pawn-hint = Con jaques, obliga al rey a ponerse delante de su peón. En ese momento, acerca tu rey.
+endgame-lucena = Posición de Lucena
+endgame-lucena-hint = Aleja al rey con un jaque y sube la torre a la cuarta fila. Servirá de puente para tapar los jaques.
+endgame-philidor = Posición de Philidor
+endgame-philidor-hint = Mantén la torre en la sexta fila. Cuando el peón avance a ella, baja la torre y da jaques por detrás.
+endgame-triangulation = Triangulación
+endgame-triangulation-hint = Vuelve a la misma posición pero con el turno del rival: tu rey da un rodeo de tres jugadas y el suyo solo puede en dos.
+endgame-bishops = Mate con dos alfiles
+endgame-bishops-hint = Los alfiles juntos forman una barrera. Con ayuda del rey, lleva al rival a una esquina.
+endgame-bishop-knight = Mate con alfil y caballo
+endgame-bishop-knight-hint = El mate solo se fuerza en una esquina del color del alfil. Tienes 50 jugadas.
