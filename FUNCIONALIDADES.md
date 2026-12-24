@@ -6,6 +6,7 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 
 - Tablero gráfico: se mueve arrastrando la pieza o con dos clics, y puede girarse para ver la partida desde las negras.
 - Valida todas las reglas: enroque, captura al paso, coronación con elección de pieza, jaque mate, ahogado, triple repetición y regla de los 50 movimientos.
+  - La triple repetición y los 50 movimientos dan tablas automáticamente, sin reclamarlas; también el material insuficiente.
 - Muestra la última jugada, el jaque y las casillas a las que se puede mover la pieza.
 - Permite deshacer y rehacer jugadas.
 

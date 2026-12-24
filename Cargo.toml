@@ -1,0 +1,16 @@
+[package]
+name = "ajedrez"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# Solo Wayland y OpenGL: no activar los features por defecto (traen X11).
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland"] }
+fluent-bundle = "0.16.0"
+shakmaty = "0.30.3"
+unic-langid = "0.9.6"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
