@@ -2,8 +2,10 @@
 
 use std::{borrow::Cow, env, fs, path::PathBuf};
 
-use fluent_bundle::{FluentBundle, FluentResource};
+use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use unic_langid::LanguageIdentifier;
+
+use crate::config::user_dir;
 
 const EMBEDDED: [(&str, &str); 2] = [
     ("en", include_str!("../locales/en/ajedrez.ftl")),
@@ -29,7 +31,7 @@ impl Language {
             id,
             source,
         };
-        if let Some(name) = message(&language.load()?, "language-name") {
+        if let Some(name) = message(&language.load()?, "language-name", None) {
             language.name = name;
         }
         Some(language)
@@ -61,10 +63,14 @@ impl Language {
     }
 }
 
-fn message(bundle: &FluentBundle<FluentResource>, key: &str) -> Option<String> {
+fn message(
+    bundle: &FluentBundle<FluentResource>,
+    key: &str,
+    args: Option<&FluentArgs>,
+) -> Option<String> {
     let pattern = bundle.get_message(key)?.value()?;
     let mut errors = Vec::new();
-    let text = bundle.format_pattern(pattern, None, &mut errors);
+    let text = bundle.format_pattern(pattern, args, &mut errors);
     errors.is_empty().then(|| text.into_owned())
 }
 
@@ -77,9 +83,19 @@ pub struct I18n {
 }
 
 impl I18n {
-    /// Detecta los idiomas disponibles y elige el del sistema, o inglés si no está.
-    pub fn from_system() -> Self {
-        Self::new(user_locales_dir(), system_locale().as_deref())
+    /// Detecta los idiomas disponibles y elige `preferred`; si no, el del sistema, y si
+    /// tampoco está, inglés.
+    pub fn from_system(preferred: Option<&str>) -> Self {
+        let dir = user_dir("XDG_DATA_HOME", ".local/share").map(|d| d.join("ajedrez/locales"));
+        let mut i18n = Self::new(dir, system_locale().as_deref());
+        let index = i18n
+            .languages
+            .iter()
+            .position(|l| Some(l.id.to_string().as_str()) == preferred);
+        if let Some(index) = index {
+            i18n.select(index);
+        }
+        i18n
     }
 
     fn new(user_dir: Option<PathBuf>, locale: Option<&str>) -> Self {
@@ -125,9 +141,22 @@ impl I18n {
     }
 
     pub fn tr(&self, key: &str) -> String {
-        message(&self.bundle, key)
-            .or_else(|| message(&self.fallback, key))
+        self.format(key, None)
+    }
+
+    pub fn tr_with(&self, key: &str, args: &[(&str, FluentValue)]) -> String {
+        self.format(key, Some(&args.iter().cloned().collect()))
+    }
+
+    fn format(&self, key: &str, args: Option<&FluentArgs>) -> String {
+        message(&self.bundle, key, args)
+            .or_else(|| message(&self.fallback, key, args))
             .unwrap_or_else(|| key.to_owned())
+    }
+
+    /// Código del idioma actual, para guardarlo en los ajustes.
+    pub fn current_code(&self) -> String {
+        self.languages[self.current].id.to_string()
     }
 
     pub fn current(&self) -> usize {
@@ -152,14 +181,6 @@ fn system_locale() -> Option<String> {
         .into_iter()
         .filter_map(|var| env::var(var).ok())
         .find(|value| !value.is_empty())
-}
-
-fn user_locales_dir() -> Option<PathBuf> {
-    let data = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/share")))?;
-    Some(data.join("ajedrez/locales"))
 }
 
 /// Busca `es_CO.UTF-8` como `es-CO`, luego `es` y luego cualquier otra variante de español.
@@ -199,6 +220,15 @@ mod tests {
         assert_eq!(title(Some("ja_JP.UTF-8")), "Chess");
         assert_eq!(title(Some("C")), "Chess");
         assert_eq!(title(None), "Chess");
+    }
+
+    #[test]
+    fn text_with_arguments() {
+        let i18n = I18n::new(None, Some("es"));
+        assert_eq!(
+            i18n.tr_with("analysis-mate-white", &[("moves", 3.into())]),
+            "Mate de las blancas en 3"
+        );
     }
 
     #[test]

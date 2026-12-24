@@ -1,7 +1,7 @@
 //! Tablero: dibujo y entrada con el ratón (arrastrar o dos clics).
 
 use eframe::egui::{
-    Align2, Color32, CursorIcon, FontId, Key, Modifiers, Painter, Pos2, Rect, Sense, Stroke,
+    Align2, Color32, CursorIcon, FontId, Key, Modifiers, Painter, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use shakmaty::{Color, File, Move, Piece, Position, Rank, Role, Square};
@@ -19,6 +19,20 @@ const WHITE_PIECE: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
 const BLACK_PIECE: Color32 = Color32::from_rgb(0x18, 0x18, 0x18);
 
 const PROMOTIONS: [Role; 4] = [Role::Queen, Role::Knight, Role::Rook, Role::Bishop];
+
+const ARROW: Color32 = Color32::from_rgba_unmultiplied_const(0x20, 0x60, 0xc0, 0xb0);
+const BAR_WHITE: Color32 = Color32::from_rgb(0xf0, 0xf0, 0xf0);
+const BAR_BLACK: Color32 = Color32::from_rgb(0x40, 0x40, 0x40);
+const BAR_WIDTH: f32 = 16.0;
+const BAR_GAP: f32 = 6.0;
+
+/// Lo que el análisis añade al tablero.
+#[derive(Default)]
+pub struct Overlay {
+    /// Parte de la barra de ventaja que corresponde a las blancas; `None` para ocultarla.
+    pub white_share: Option<f32>,
+    pub arrow: Option<(Square, Square)>,
+}
 
 #[derive(Default)]
 pub struct BoardView {
@@ -43,10 +57,12 @@ impl BoardView {
     }
 
     /// Dibuja el tablero en el espacio disponible y devuelve la jugada elegida, si la hay.
-    pub fn show(&mut self, ui: &mut Ui, game: &Game) -> Option<Move> {
-        let side = ui.available_size().min_elem().max(80.0);
+    pub fn show(&mut self, ui: &mut Ui, game: &Game, overlay: &Overlay) -> Option<Move> {
+        let bar = overlay.white_share.map_or(0.0, |_| BAR_WIDTH + BAR_GAP);
+        let available = ui.available_size() - vec2(bar, 0.0);
+        let side = available.min_elem().max(80.0);
         let area = Rect::from_center_size(
-            ui.available_rect_before_wrap().center(),
+            ui.available_rect_before_wrap().center() + vec2(bar / 2.0, 0.0),
             Vec2::splat((side / 8.0).floor() * 8.0),
         );
         let response = ui.allocate_rect(area, Sense::click_and_drag());
@@ -90,7 +106,10 @@ impl BoardView {
             }
         }
 
-        self.paint(&ui.painter_at(area), &layout, game, pointer);
+        if let Some(share) = overlay.white_share {
+            paint_bar(ui.painter(), &layout, share);
+        }
+        self.paint(&ui.painter_at(area), &layout, game, overlay, pointer);
         chosen
     }
 
@@ -132,7 +151,14 @@ impl BoardView {
             .find(|m| destination(*m) == to && m.promotion() == Some(role))
     }
 
-    fn paint(&self, painter: &Painter, layout: &Layout, game: &Game, pointer: Option<Pos2>) {
+    fn paint(
+        &self,
+        painter: &Painter,
+        layout: &Layout,
+        game: &Game,
+        overlay: &Overlay,
+        pointer: Option<Pos2>,
+    ) {
         let pos = game.position();
         let size = layout.square_size();
 
@@ -169,6 +195,10 @@ impl BoardView {
                     painter.circle_filled(center, size * 0.15, TARGET);
                 }
             }
+        }
+
+        if let Some((from, to)) = overlay.arrow {
+            paint_arrow(painter, layout, from, to);
         }
 
         if let Some((_, to)) = self.promoting {
@@ -245,6 +275,39 @@ impl Layout {
             Vec2::splat(size),
         )
     }
+}
+
+/// Barra vertical a la izquierda del tablero, con las blancas en el lado en que juegan.
+fn paint_bar(painter: &Painter, layout: &Layout, white_share: f32) {
+    let right = layout.area.left() - BAR_GAP;
+    let bar = Rect::from_x_y_ranges(right - BAR_WIDTH..=right, layout.area.y_range());
+    let height = bar.height() * white_share;
+    let mut white = bar;
+    if layout.flipped {
+        white.max.y = bar.top() + height;
+    } else {
+        white.min.y = bar.bottom() - height;
+    }
+    painter.rect_filled(bar, 0.0, BAR_BLACK);
+    painter.rect_filled(white, 0.0, BAR_WHITE);
+}
+
+fn paint_arrow(painter: &Painter, layout: &Layout, from: Square, to: Square) {
+    let size = layout.square_size();
+    let (start, end) = (layout.rect(from).center(), layout.rect(to).center());
+    let direction = (end - start).normalized();
+    let side = direction.rot90();
+    let neck = end - direction * size * 0.4;
+    let (shaft, head) = (side * size * 0.07, side * size * 0.2);
+    // El asta y la punta se tocan sin superponerse: el color es translúcido.
+    let polygon = |points| painter.add(Shape::convex_polygon(points, ARROW, Stroke::NONE));
+    polygon(vec![
+        start + shaft,
+        neck + shaft,
+        neck - shaft,
+        start - shaft,
+    ]);
+    polygon(vec![neck + head, end, neck - head]);
 }
 
 fn paint_coordinates(painter: &Painter, layout: &Layout) {
@@ -338,7 +401,7 @@ mod tests {
             let (view, game) = (&mut self.view, &mut self.game);
             let mut chosen = None;
             let mut output = self.ctx.run_ui(input, |ui| {
-                chosen = chosen.or(view.show(ui, game));
+                chosen = chosen.or(view.show(ui, game, &Overlay::default()));
             });
             // Aquí no se dibuja: egui exige descartar las texturas de forma explícita.
             output.textures_delta.clear();

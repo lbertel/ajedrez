@@ -18,3 +18,13 @@ status-stalemate = Draw by stalemate
 status-insufficient-material = Draw by insufficient material
 status-threefold-repetition = Draw by threefold repetition
 status-fifty-moves = Draw by the 50-move rule
+
+action-analysis = Analysis
+analysis-lines = Lines
+analysis-progress = Depth { $depth } · { $speed } kn/s
+analysis-mate-white = White mates in { $moves }
+analysis-mate-black = Black mates in { $moves }
+
+engine-path = Engine path
+engine-error = Could not start the engine: { $error }
+engine-exited = The engine has quit. Check that the path points to a UCI engine.

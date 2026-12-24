@@ -1,6 +1,10 @@
 //! Partida en curso: posiciones, jugadas, deshacer y rehacer.
 
-use shakmaty::{CastlingSide, Chess, Color, Move, Position, Square};
+use shakmaty::{
+    CastlingMode, CastlingSide, Chess, Color, EnPassantMode, Move, Position, Square, fen::Fen,
+};
+
+use crate::engine::Request;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -86,6 +90,26 @@ impl Game {
         true
     }
 
+    /// Petición de análisis de la posición actual; `None` si la partida ha terminado.
+    pub fn analysis_request(&self, lines: usize) -> Option<Request> {
+        if self.status.is_over() {
+            return None;
+        }
+        let fen = Fen::from_position(&self.start, EnPassantMode::Legal);
+        let mut command = format!("position fen {fen} moves");
+        for ply in &self.plies[..self.current] {
+            command.push(' ');
+            ply.mv
+                .to_uci(CastlingMode::Standard)
+                .append_to_string(&mut command);
+        }
+        Some(Request {
+            position: self.position().clone(),
+            command,
+            lines,
+        })
+    }
+
     pub fn can_undo(&self) -> bool {
         self.current > 0
     }
@@ -164,7 +188,7 @@ pub fn destination(mv: Move) -> Square {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shakmaty::{CastlingMode, Role, fen::Fen, san::San};
+    use shakmaty::{Role, san::San};
 
     fn from_fen(fen: &str) -> Game {
         let fen: Fen = fen.parse().unwrap();
@@ -266,6 +290,20 @@ mod tests {
                 winner: Color::White
             }
         );
+    }
+
+    #[test]
+    fn analysis_request_follows_the_current_move() {
+        let mut game = from_fen("4k3/8/8/8/8/8/8/4K2R w K - 0 1");
+        play(&mut game, "O-O Ke7");
+        game.undo();
+        assert_eq!(
+            game.analysis_request(1).unwrap().command,
+            "position fen 4k3/8/8/8/8/8/8/4K2R w K - 0 1 moves e1g1"
+        );
+        let mut game = Game::new();
+        play(&mut game, "f3 e5 g4 Qh4");
+        assert!(game.analysis_request(1).is_none());
     }
 
     #[test]

@@ -34,6 +34,7 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - Las 1 a 5 mejores líneas del motor (MultiPV), escritas en notación algebraica.
 - Una flecha en el tablero con la mejor jugada.
 - Botón para activar o pausar el análisis, además de la profundidad alcanzada y la velocidad del motor.
+- Al pausar el análisis se cierra el proceso del motor, para liberar su memoria.
 - El análisis se recalcula solo cada vez que te mueves por la partida.
 
 ## 5. Partidas en PGN
@@ -76,5 +77,6 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - Wayland nativo. Sin GTK, Qt, X11, XWayland, Electron ni Node. Hay que comprobar con `cargo tree` que ninguna dependencia los trae. Los diálogos de archivos no deben usar GTK: usar un selector propio o `rfd` con el portal xdg (`xdg-portal`), revisando antes su árbol de dependencias.
 - **Lógica de ajedrez:** `shakmaty` (reglas, FEN y SAN) y `pgn-reader` (lectura de PGN).
 - **Motor:** Stockfish (AUR `stockfish`), que la aplicación lanza como proceso aparte y con el que se comunica por UCI. La ruta del motor es configurable.
+- **Ajustes:** la ruta del motor, el número de líneas y el idioma se guardan en `~/.config/ajedrez/ajedrez.conf` (líneas `clave = valor`).
 - **Idiomas:** `fluent` / `fluent-bundle` con archivos `.ftl`.
 - **Consumo de memoria:** el mínimo posible. No se debe cargar ningún recurso innecesario.

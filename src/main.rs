@@ -1,4 +1,7 @@
+mod analysis;
 mod board;
+mod config;
+mod engine;
 mod game;
 mod i18n;
 
@@ -10,7 +13,9 @@ use eframe::egui::{
 };
 use shakmaty::Color;
 
+use analysis::AnalysisView;
 use board::BoardView;
+use config::Config;
 use game::{Game, Status};
 use i18n::I18n;
 
@@ -26,7 +31,8 @@ const REDO: [KeyboardShortcut; 3] = [
 ];
 
 fn main() -> eframe::Result {
-    let i18n = I18n::from_system();
+    let config = Config::load();
+    let i18n = I18n::from_system(config.language.as_deref());
     let title = i18n.tr("app-title");
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
@@ -43,6 +49,8 @@ fn main() -> eframe::Result {
             Ok(Box::new(App {
                 game: Game::new(),
                 board: BoardView::default(),
+                analysis: AnalysisView::default(),
+                config,
                 i18n,
             }))
         }),
@@ -65,6 +73,8 @@ fn fonts() -> FontDefinitions {
 struct App {
     game: Game,
     board: BoardView,
+    analysis: AnalysisView,
+    config: Config,
     i18n: I18n,
 }
 
@@ -80,6 +90,10 @@ impl App {
     }
 
     fn shortcuts(&mut self, ui: &egui::Ui) {
+        // Al editar un texto, las flechas y Ctrl+Z son suyos.
+        if ui.text_edit_focused() {
+            return;
+        }
         let pressed = |shortcuts: &[KeyboardShortcut]| {
             ui.input_mut(|i| shortcuts.iter().any(|s| i.consume_shortcut(s)))
         };
@@ -108,6 +122,13 @@ impl App {
             if ui.button(self.i18n.tr("action-flip")).clicked() {
                 self.board.flip();
             }
+            let analysis = self.i18n.tr("action-analysis");
+            if ui
+                .selectable_label(self.analysis.is_active(), analysis)
+                .clicked()
+            {
+                self.analysis.toggle(&self.config, ui.ctx());
+            }
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 self.language_selector(ui);
             });
@@ -125,6 +146,8 @@ impl App {
             });
         if selected != self.i18n.current() {
             self.i18n.select(selected);
+            self.config.language = Some(self.i18n.current_code());
+            self.config.save();
             let title = self.i18n.tr("app-title");
             ui.send_viewport_cmd(ViewportCommand::Title(title));
         }
@@ -138,8 +161,20 @@ impl eframe::App for App {
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.label(self.i18n.tr(status_key(self.game.status())));
         });
+        self.analysis.update(&self.game, self.config.lines);
+        if self.analysis.is_active() {
+            let panel = egui::Panel::right("analysis").default_size(280.0);
+            let panel = panel.size_range(200.0..=480.0);
+            panel.show(ui, |ui| {
+                if self.analysis.show(ui, &self.i18n, &mut self.config) {
+                    self.config.save();
+                    ui.request_repaint();
+                }
+            });
+        }
+        let overlay = self.analysis.overlay(&self.game);
         egui::CentralPanel::default().show(ui, |ui| {
-            if let Some(mv) = self.board.show(ui, &self.game) {
+            if let Some(mv) = self.board.show(ui, &self.game, &overlay) {
                 self.game.play(mv);
                 // La barra y el estado ya se han dibujado con la posición anterior.
                 ui.request_repaint();
