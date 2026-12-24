@@ -6,7 +6,12 @@ edition = "2024"
 [dependencies]
 # Solo Wayland y OpenGL: no activar los features por defecto (traen X11).
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "wayland"] }
+# Portapapeles de Wayland. No usar el feature `clipboard` de eframe: trae arboard y X11.
+egui-winit = { version = "0.38.1", default-features = false, features = ["smithay-clipboard"] }
 fluent-bundle = "0.16.0"
+pgn-reader = "0.29.2"
+# Diálogos de archivo solo a través del portal xdg, sin GTK.
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 shakmaty = "0.30.3"
 unic-langid = "0.9.6"
 

@@ -44,6 +44,8 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - Variantes: si juegas otra jugada en mitad de la partida se crea una rama nueva sin perder la original.
 - Guardar la partida en PGN con sus cabeceras, variantes y comentarios.
 - Pegar un FEN o un PGN desde el portapapeles, que funciona con cliphist.
+- Guardar no sobrescribe un archivo que contenga varias partidas, para no perder las demás.
+- Si una jugada del PGN no es válida, se avisa y se carga la línea hasta ahí.
 
 ## 6. Revisión automática
 
@@ -77,6 +79,8 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - Wayland nativo. Sin GTK, Qt, X11, XWayland, Electron ni Node. Hay que comprobar con `cargo tree` que ninguna dependencia los trae. Los diálogos de archivos no deben usar GTK: usar un selector propio o `rfd` con el portal xdg (`xdg-portal`), revisando antes su árbol de dependencias.
 - **Lógica de ajedrez:** `shakmaty` (reglas, FEN y SAN) y `pgn-reader` (lectura de PGN).
 - **Motor:** Stockfish (AUR `stockfish`), que la aplicación lanza como proceso aparte y con el que se comunica por UCI. La ruta del motor es configurable.
+- **Diálogos de archivo:** `rfd` solo con el feature `xdg-portal`.
+- **Portapapeles:** `egui-winit` con el feature `smithay-clipboard`. El feature `clipboard` de `eframe` no se usa porque trae X11.
 - **Ajustes:** la ruta del motor, el número de líneas y el idioma se guardan en `~/.config/ajedrez/ajedrez.conf` (líneas `clave = valor`).
 - **Idiomas:** `fluent` / `fluent-bundle` con archivos `.ftl`.
 - **Consumo de memoria:** el mínimo posible. No se debe cargar ningún recurso innecesario.

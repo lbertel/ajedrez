@@ -28,3 +28,20 @@ analysis-mate-black = Black mates in { $moves }
 engine-path = Engine path
 engine-error = Could not start the engine: { $error }
 engine-exited = The engine has quit. Check that the path points to a UCI engine.
+
+action-open = Open
+action-save = Save
+action-paste = Paste
+action-cancel = Cancel
+
+games-title = Choose a game ({ $count })
+
+notice-saved = Saved to { $path }
+error-read = Could not read: { $error }
+error-write = Could not save: { $error }
+error-no-games = It does not contain any games.
+error-many-games = That file contains several games, which would be lost. Choose another name.
+error-position = The starting position (FEN) is not valid.
+error-variant = Unsupported variant: { $variant }
+error-illegal-move = Illegal move: { $move }. Loaded up to that point.
+error-paste = The clipboard does not contain a FEN or a PGN.

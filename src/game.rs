@@ -2,6 +2,7 @@
 
 use shakmaty::{
     CastlingMode, CastlingSide, Chess, Color, EnPassantMode, Move, Position, Square, fen::Fen,
+    san::SanPlus,
 };
 
 use crate::engine::Request;
@@ -22,17 +23,63 @@ impl Status {
     }
 }
 
-struct Ply {
-    mv: Move,
+pub type NodeId = usize;
+
+/// Nodo de la posición inicial.
+pub const ROOT: NodeId = 0;
+
+/// Posición del árbol y la jugada que lleva a ella.
+pub struct Node {
+    parent: Option<NodeId>,
+    mv: Option<(Move, SanPlus)>,
     after: Chess,
+    /// La primera es la continuación principal; las demás, variantes.
+    children: Vec<NodeId>,
+    /// Hija por la que se pasó por última vez, para rehacer dentro de una variante.
+    visited: Option<NodeId>,
+    /// Comentario anterior a la jugada, al empezar una variante.
+    pub intro: String,
+    /// Comentario posterior a la jugada; en la raíz, el de la partida.
+    pub comment: String,
+    /// Anotaciones numéricas del PGN (`$1` es `!`).
+    pub nags: Vec<u8>,
 }
 
+impl Node {
+    fn new(parent: Option<NodeId>, mv: Option<(Move, SanPlus)>, after: Chess) -> Self {
+        Self {
+            parent,
+            mv,
+            after,
+            children: Vec::new(),
+            visited: None,
+            intro: String::new(),
+            comment: String::new(),
+            nags: Vec::new(),
+        }
+    }
+}
+
+/// Elemento de la partida en el orden en que se escribe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Token<'a> {
+    /// Jugada; con `numbered` lleva delante su número aunque sea de las negras.
+    Move {
+        node: NodeId,
+        numbered: bool,
+    },
+    Comment(&'a str),
+    OpenVariation,
+    CloseVariation,
+}
+
+/// Partida como árbol de jugadas. Los nodos se guardan seguidos y nunca se borran.
 pub struct Game {
-    start: Chess,
-    plies: Vec<Ply>,
-    /// Número de jugadas aplicadas; las siguientes se pueden rehacer.
-    current: usize,
+    nodes: Vec<Node>,
+    current: NodeId,
     status: Status,
+    /// Cabeceras del PGN, sin `FEN` ni `SetUp`, que salen de la posición inicial.
+    pub headers: Vec<(String, String)>,
 }
 
 impl Game {
@@ -42,28 +89,58 @@ impl Game {
 
     pub fn from_position(start: Chess) -> Self {
         let mut game = Self {
-            start,
-            plies: Vec::new(),
-            current: 0,
+            nodes: vec![Node::new(None, None, start)],
+            current: ROOT,
             status: Status::Stalemate,
+            headers: Vec::new(),
         };
-        game.status = game.compute_status();
+        game.status = game.status_at(ROOT);
         game
     }
 
+    pub fn start(&self) -> &Chess {
+        &self.nodes[ROOT].after
+    }
+
     pub fn position(&self) -> &Chess {
-        match self.current {
-            0 => &self.start,
-            n => &self.plies[n - 1].after,
-        }
+        &self.nodes[self.current].after
+    }
+
+    pub fn current(&self) -> NodeId {
+        self.current
+    }
+
+    pub fn node(&self, id: NodeId) -> &Node {
+        &self.nodes[id]
+    }
+
+    pub fn node_mut(&mut self, id: NodeId) -> &mut Node {
+        &mut self.nodes[id]
+    }
+
+    pub fn parent(&self, id: NodeId) -> Option<NodeId> {
+        self.nodes[id].parent
+    }
+
+    pub fn position_at(&self, id: NodeId) -> &Chess {
+        &self.nodes[id].after
+    }
+
+    pub fn has_moves(&self) -> bool {
+        self.nodes.len() > 1
     }
 
     pub fn last_move(&self) -> Option<Move> {
-        self.current.checked_sub(1).map(|i| self.plies[i].mv)
+        self.nodes[self.current].mv.map(|(mv, _)| mv)
     }
 
     pub fn status(&self) -> Status {
         self.status
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let header = self.headers.iter().find(|(key, _)| key == name);
+        header.map(|(_, value)| value.as_str())
     }
 
     /// Jugadas legales de la pieza situada en `from`; ninguna si la partida ha terminado.
@@ -76,18 +153,39 @@ impl Game {
         moves
     }
 
-    /// Juega `mv` y descarta lo que hubiera para rehacer. Devuelve `false` si no es legal.
+    /// Juega `mv` en la posición actual. Si ya estaba en el árbol la sigue; si no, crea una
+    /// variante. Devuelve `false` si no es legal o la partida ha terminado.
     pub fn play(&mut self, mv: Move) -> bool {
         if self.status.is_over() {
             return false;
         }
-        let Ok(after) = self.position().clone().play(mv) else {
+        let Some(node) = self.add_move(self.current, mv) else {
             return false;
         };
-        self.plies.truncate(self.current);
-        self.plies.push(Ply { mv, after });
-        self.go_to(self.current + 1);
+        self.go_to(node);
         true
+    }
+
+    /// Añade `mv` detrás de `parent` sin moverse por la partida. No mira si hay tablas,
+    /// porque las partidas de un PGN pueden seguir después de una triple repetición.
+    pub fn add_move(&mut self, parent: NodeId, mv: Move) -> Option<NodeId> {
+        let known = self.nodes[parent]
+            .children
+            .iter()
+            .find(|&&child| self.nodes[child].mv.is_some_and(|(m, _)| m == mv));
+        if let Some(&child) = known {
+            return Some(child);
+        }
+        let mut after = self.nodes[parent].after.clone();
+        if !after.is_legal(mv) {
+            return None;
+        }
+        let san = SanPlus::from_move_and_play_unchecked(&mut after, mv);
+        let id = self.nodes.len();
+        self.nodes
+            .push(Node::new(Some(parent), Some((mv, san)), after));
+        self.nodes[parent].children.push(id);
+        Some(id)
     }
 
     /// Petición de análisis de la posición actual; `None` si la partida ha terminado.
@@ -95,12 +193,16 @@ impl Game {
         if self.status.is_over() {
             return None;
         }
-        let fen = Fen::from_position(&self.start, EnPassantMode::Legal);
+        let fen = Fen::from_position(self.start(), EnPassantMode::Legal);
         let mut command = format!("position fen {fen} moves");
-        for ply in &self.plies[..self.current] {
+        let mut path: Vec<Move> = self
+            .line_to(self.current)
+            .filter_map(|id| self.nodes[id].mv.map(|(mv, _)| mv))
+            .collect();
+        path.reverse();
+        for mv in path {
             command.push(' ');
-            ply.mv
-                .to_uci(CastlingMode::Standard)
+            mv.to_uci(CastlingMode::Standard)
                 .append_to_string(&mut command);
         }
         Some(Request {
@@ -111,32 +213,62 @@ impl Game {
     }
 
     pub fn can_undo(&self) -> bool {
-        self.current > 0
+        self.current != ROOT
     }
 
     pub fn can_redo(&self) -> bool {
-        self.current < self.plies.len()
+        self.next().is_some()
     }
 
     pub fn undo(&mut self) {
-        if self.can_undo() {
-            self.go_to(self.current - 1);
+        if let Some(parent) = self.parent(self.current) {
+            self.go_to(parent);
         }
     }
 
     pub fn redo(&mut self) {
-        if self.can_redo() {
-            self.go_to(self.current + 1);
+        if let Some(next) = self.next() {
+            self.go_to(next);
         }
     }
 
-    fn go_to(&mut self, ply: usize) {
-        self.current = ply;
-        self.status = self.compute_status();
+    /// Avanza hasta el final de la línea en la que se está.
+    pub fn go_to_end(&mut self) {
+        while let Some(next) = self.next() {
+            self.current = next;
+        }
+        self.go_to(self.current);
     }
 
-    fn compute_status(&self) -> Status {
-        let pos = self.position();
+    pub fn go_to(&mut self, node: NodeId) {
+        self.current = node;
+        self.status = self.status_at(node);
+        let mut child = node;
+        while let Some(parent) = self.nodes[child].parent {
+            self.nodes[parent].visited = Some(child);
+            child = parent;
+        }
+    }
+
+    fn next(&self) -> Option<NodeId> {
+        let node = &self.nodes[self.current];
+        node.visited.or(node.children.first().copied())
+    }
+
+    /// `node` y sus antecesores, hasta la raíz.
+    fn line_to(&self, node: NodeId) -> impl Iterator<Item = NodeId> {
+        std::iter::successors(Some(node), |&id| self.nodes[id].parent)
+    }
+
+    /// Última posición de la línea principal.
+    pub fn main_line_end(&self) -> NodeId {
+        std::iter::successors(Some(ROOT), |&id| self.nodes[id].children.first().copied())
+            .last()
+            .unwrap_or(ROOT)
+    }
+
+    pub fn status_at(&self, node: NodeId) -> Status {
+        let pos = &self.nodes[node].after;
         // El mate tiene prioridad sobre la regla de los 50 movimientos.
         if pos.is_checkmate() {
             Status::Checkmate {
@@ -146,7 +278,7 @@ impl Game {
             Status::Stalemate
         } else if pos.is_insufficient_material() {
             Status::InsufficientMaterial
-        } else if self.repetitions() >= 3 {
+        } else if self.repetitions(node) >= 3 {
             Status::ThreefoldRepetition
         } else if pos.halfmoves() >= 100 {
             Status::FiftyMoves
@@ -158,15 +290,70 @@ impl Game {
         }
     }
 
-    /// Veces que ha aparecido la posición actual, contando esta.
+    /// Veces que ha aparecido la posición en su línea, contando esta.
     /// La igualdad de `Chess` es la de la regla: piezas, turno, enroques y al paso legal.
-    fn repetitions(&self) -> usize {
-        let pos = self.position();
-        std::iter::once(&self.start)
-            .chain(self.plies[..self.current].iter().map(|p| &p.after))
-            .filter(|p| *p == pos)
+    fn repetitions(&self, node: NodeId) -> usize {
+        let pos = &self.nodes[node].after;
+        self.line_to(node)
+            .filter(|&id| self.nodes[id].after == *pos)
             .count()
     }
+
+    /// Texto de la jugada, como `12. Nf3`, `12... Nc6` o `Nc6`.
+    pub fn move_text(&self, id: NodeId, numbered: bool) -> String {
+        let node = &self.nodes[id];
+        let (Some(parent), Some((_, san))) = (node.parent, node.mv) else {
+            return String::new();
+        };
+        let before = &self.nodes[parent].after;
+        match (before.turn(), numbered) {
+            (Color::White, _) => format!("{}. {san}", before.fullmoves()),
+            (Color::Black, true) => format!("{}... {san}", before.fullmoves()),
+            (Color::Black, false) => san.to_string(),
+        }
+    }
+
+    /// La partida entera, con variantes y comentarios, en el orden del PGN.
+    pub fn tokens(&self) -> Vec<Token<'_>> {
+        let mut tokens = Vec::with_capacity(self.nodes.len());
+        push_comment(&mut tokens, &self.nodes[ROOT].comment);
+        self.push_line(&mut tokens, ROOT, true);
+        tokens
+    }
+
+    /// Añade lo que sigue a `node`. La recursión es por variante, no por jugada.
+    fn push_line<'a>(&'a self, tokens: &mut Vec<Token<'a>>, node: NodeId, numbered: bool) {
+        let (mut node, mut numbered) = (node, numbered);
+        while let Some((&main, variations)) = self.nodes[node].children.split_first() {
+            numbered = self.push_move(tokens, main, numbered);
+            for &variation in variations {
+                tokens.push(Token::OpenVariation);
+                let numbered_next = self.push_move(tokens, variation, true);
+                self.push_line(tokens, variation, numbered_next);
+                tokens.push(Token::CloseVariation);
+                numbered = true;
+            }
+            node = main;
+        }
+    }
+
+    /// Devuelve si la jugada siguiente tiene que repetir el número.
+    fn push_move<'a>(&'a self, tokens: &mut Vec<Token<'a>>, id: NodeId, numbered: bool) -> bool {
+        let node = &self.nodes[id];
+        let intro = push_comment(tokens, &node.intro);
+        tokens.push(Token::Move {
+            node: id,
+            numbered: numbered || intro,
+        });
+        push_comment(tokens, &node.comment)
+    }
+}
+
+fn push_comment<'a>(tokens: &mut Vec<Token<'a>>, comment: &'a str) -> bool {
+    if !comment.is_empty() {
+        tokens.push(Token::Comment(comment));
+    }
+    !comment.is_empty()
 }
 
 /// Casilla a la que va la pieza que se mueve. En el enroque, la del rey
@@ -228,6 +415,49 @@ mod tests {
         }
         assert_eq!(game.position(), &Chess::default());
         assert_eq!(game.last_move(), None);
+    }
+
+    #[test]
+    fn variations_keep_the_original_line() {
+        let mut game = Game::new();
+        play(&mut game, "e4 e5 Nf3 Nc6");
+        game.undo();
+        game.undo();
+        play(&mut game, "Nc3 Nf6");
+        // Rehacer vuelve a la variante visitada; la línea principal sigue ahí.
+        game.undo();
+        game.undo();
+        game.redo();
+        assert_eq!(game.last_move().unwrap().to(), Square::C3);
+        game.undo();
+        play(&mut game, "Nf3");
+        assert!(game.can_redo());
+        game.go_to_end();
+        assert_eq!(game.last_move().unwrap().to(), Square::C6);
+        assert_eq!(game.current(), game.main_line_end());
+
+        let text: Vec<_> = game
+            .tokens()
+            .into_iter()
+            .map(|token| match token {
+                Token::Move { node, numbered } => game.move_text(node, numbered),
+                Token::OpenVariation => "(".to_owned(),
+                Token::CloseVariation => ")".to_owned(),
+                Token::Comment(text) => text.to_owned(),
+            })
+            .collect();
+        assert_eq!(text.join(" "), "1. e4 e5 2. Nf3 ( 2. Nc3 Nf6 ) 2... Nc6");
+    }
+
+    #[test]
+    fn repetition_only_counts_its_own_line() {
+        let mut game = Game::new();
+        play(&mut game, "Nf3 Nf6 Ng1 Ng8");
+        for _ in 0..2 {
+            game.undo();
+        }
+        play(&mut game, "Nd4 Ng8 Nf3 Nf6");
+        assert!(!game.status().is_over());
     }
 
     #[test]
