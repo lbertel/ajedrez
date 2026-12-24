@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Ajedrez
+Name[en]=Chess
+GenericName=Juego y análisis de ajedrez
+GenericName[en]=Chess game and analysis
+Comment=Jugar contra Stockfish y analizar partidas
+Comment[en]=Play against Stockfish and analyze games
+Exec=@BIN@
+Icon=ajedrez
+Terminal=false
+Categories=Game;BoardGame;
+Keywords=chess;stockfish;pgn;fen;
+StartupWMClass=ajedrez
