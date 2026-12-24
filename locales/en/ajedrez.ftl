@@ -25,13 +25,12 @@ analysis-progress = Depth { $depth } · { $speed } kn/s
 analysis-mate-white = White mates in { $moves }
 analysis-mate-black = Black mates in { $moves }
 
-engine-path = Engine path
 engine-error = Could not start the engine: { $error }
 engine-exited = The engine has quit. Check that the path points to a UCI engine.
 
-action-open = Open
+action-open = Open…
 action-save = Save
-action-paste = Paste
+action-paste = Paste FEN or PGN
 action-cancel = Cancel
 
 games-title = Choose a game ({ $count })
@@ -45,3 +44,85 @@ error-position = The starting position (FEN) is not valid.
 error-variant = Unsupported variant: { $variant }
 error-illegal-move = Illegal move: { $move }. Loaded up to that point.
 error-paste = The clipboard does not contain a FEN or a PGN.
+
+action-save-as = Save as…
+action-play = Play against the engine…
+action-quit = Quit
+action-copy-fen = Copy FEN
+action-copy-pgn = Copy PGN
+action-settings = Settings…
+action-previous = Previous move
+action-next = Next move
+action-start-position = Go to the start
+action-end-position = Go to the end
+action-shortcuts = Keyboard shortcuts
+action-start = Play
+action-apply = Apply
+action-discard = Discard
+action-close = Close
+action-resign = Resign
+action-offer-draw = Offer draw
+action-take-back = Take back
+action-analyze-game = Analyze game
+action-rematch = Play again
+
+menu-game = Game
+menu-edit = Edit
+menu-view = View
+menu-help = Help
+
+moves-empty = No moves yet.
+moves-empty-hint = Move a piece, open a PGN or play against the engine.
+player-human = Player
+
+play-title = Play against the engine
+play-side = You play
+side-white = White
+side-black = Black
+side-random = Random
+play-strength = Strength
+strength-level = Level
+strength-elo = Elo
+strength-level-hint = From 0, the easiest, to 20, full strength.
+strength-elo-hint = Approximate strength in Elo points.
+play-time = Time
+time-none = No clock
+time-hint = Minutes per player + seconds per move.
+play-position = Start from
+position-initial = Initial position
+position-current = Board position
+position-current-disabled = The board is already in the initial position or the game is over.
+
+settings-title = Settings
+settings-language = Language
+settings-theme = Theme
+theme-system = System
+theme-light = Light
+theme-dark = Dark
+settings-engine = UCI engine
+settings-engine-hint = Path to the program, for example /usr/bin/stockfish.
+settings-engine-missing = There is no program at that path.
+
+unsaved-title = Save changes?
+unsaved-text = The current game has unsaved moves. If you discard it, they will be lost.
+resign-title = Resign the game?
+resign-text = It will count as a loss.
+shortcuts-title = Keyboard shortcuts
+
+status-your-turn = Your turn
+status-thinking = { $engine } is thinking…
+notice-draw-declined = { $engine } declines the draw
+notice-copied-fen = FEN copied
+notice-copied-pgn = PGN copied
+take-back-disabled = Only without a clock and after you have moved.
+offer-draw-disabled = Only on your turn, after the engine has moved, and once per move.
+
+result-white-wins = White wins
+result-black-wins = Black wins
+result-draw = Draw
+result-interrupted = Game interrupted
+reason-checkmate = By checkmate
+reason-resignation = By resignation
+reason-time = On time
+reason-time-draw = Time ran out, but the opponent cannot checkmate
+reason-agreement = By agreement

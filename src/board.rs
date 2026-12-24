@@ -2,11 +2,14 @@
 
 use eframe::egui::{
     Align2, Color32, CursorIcon, FontId, Key, Modifiers, Painter, Pos2, Rect, Sense, Shape, Stroke,
-    StrokeKind, Ui, Vec2, pos2, vec2,
+    StrokeKind, Ui, Vec2, vec2,
 };
-use shakmaty::{Color, File, Move, Piece, Position, Rank, Role, Square};
+use shakmaty::{Color, File, Move, Position, Rank, Role, Square};
 
-use crate::game::{Game, destination};
+use crate::{
+    game::{Game, destination},
+    pieces::Pieces,
+};
 
 const LIGHT: Color32 = Color32::from_rgb(0xec, 0xd9, 0xb9);
 const DARK: Color32 = Color32::from_rgb(0xae, 0x89, 0x68);
@@ -15,8 +18,6 @@ const SELECTED: Color32 = Color32::from_rgba_unmultiplied_const(0x30, 0x90, 0x40
 const CHECK: Color32 = Color32::from_rgba_unmultiplied_const(0xe0, 0x20, 0x20, 0xa0);
 const TARGET: Color32 = Color32::from_rgba_unmultiplied_const(0x18, 0x60, 0x28, 0x90);
 const DIM: Color32 = Color32::from_black_alpha(0x80);
-const WHITE_PIECE: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
-const BLACK_PIECE: Color32 = Color32::from_rgb(0x18, 0x18, 0x18);
 
 const PROMOTIONS: [Role; 4] = [Role::Queen, Role::Knight, Role::Rook, Role::Bishop];
 
@@ -26,9 +27,11 @@ const BAR_BLACK: Color32 = Color32::from_rgb(0x40, 0x40, 0x40);
 const BAR_WIDTH: f32 = 16.0;
 const BAR_GAP: f32 = 6.0;
 
-/// Lo que el análisis añade al tablero.
+/// Lo que se añade al tablero según el modo.
 #[derive(Default)]
 pub struct Overlay {
+    /// No se pueden mover piezas.
+    pub locked: bool,
     /// Parte de la barra de ventaja que corresponde a las blancas; `None` para ocultarla.
     pub white_share: Option<f32>,
     pub arrow: Option<(Square, Square)>,
@@ -42,11 +45,22 @@ pub struct BoardView {
     dragging: Option<Square>,
     /// Coronación pendiente de elegir pieza: origen y destino del peón.
     promoting: Option<(Square, Square)>,
+    pieces: Pieces,
 }
 
 impl BoardView {
     pub fn flip(&mut self) {
         self.flipped = !self.flipped;
+    }
+
+    /// Pone abajo al bando `color`.
+    pub fn show_from(&mut self, color: Color) {
+        self.flipped = color.is_black();
+    }
+
+    /// Bando que se ve abajo.
+    pub fn bottom(&self) -> Color {
+        Color::from_black(self.flipped)
     }
 
     /// Olvida la selección; hay que llamarla cuando la posición cambia desde fuera.
@@ -65,7 +79,19 @@ impl BoardView {
             ui.available_rect_before_wrap().center() + vec2(bar / 2.0, 0.0),
             Vec2::splat((side / 8.0).floor() * 8.0),
         );
-        let response = ui.allocate_rect(area, Sense::click_and_drag());
+        // Alineado con los píxeles, para que las piezas se vean nítidas.
+        let scale = ui.pixels_per_point();
+        let min = (area.min.to_vec2() * scale).round() / scale;
+        let area = Rect::from_min_size(min.to_pos2(), area.size());
+        if overlay.locked {
+            self.reset();
+        }
+        let sense = if overlay.locked {
+            Sense::hover()
+        } else {
+            Sense::click_and_drag()
+        };
+        let response = ui.allocate_rect(area, sense);
         let layout = Layout {
             area,
             flipped: self.flipped,
@@ -101,7 +127,10 @@ impl BoardView {
             let hovered = response.hover_pos().and_then(|p| layout.square_at(p));
             if self.dragging.is_some() {
                 ui.set_cursor_icon(CursorIcon::Grabbing);
-            } else if self.promoting.is_none() && hovered.is_some_and(|sq| is_own_piece(game, sq)) {
+            } else if !overlay.locked
+                && self.promoting.is_none()
+                && hovered.is_some_and(|sq| is_own_piece(game, sq))
+            {
                 ui.set_cursor_icon(CursorIcon::Grab);
             }
         }
@@ -109,6 +138,7 @@ impl BoardView {
         if let Some(share) = overlay.white_share {
             paint_bar(ui.painter(), &layout, share);
         }
+        self.pieces.prepare(ui.ctx(), layout.square_size());
         self.paint(&ui.painter_at(area), &layout, game, overlay, pointer);
         chosen
     }
@@ -181,7 +211,7 @@ impl BoardView {
 
         for (square, piece) in pos.board().clone() {
             if self.dragging != Some(square) {
-                paint_piece(painter, layout.rect(square), piece);
+                self.pieces.paint(painter, layout.rect(square), piece);
             }
         }
 
@@ -207,14 +237,14 @@ impl BoardView {
                 let rect = layout.rect(square);
                 painter.rect_filled(rect, 0.0, LIGHT);
                 painter.rect_stroke(rect, 0.0, Stroke::new(1.0, DARK), StrokeKind::Inside);
-                paint_piece(painter, rect, role.of(pos.turn()));
+                self.pieces.paint(painter, rect, role.of(pos.turn()));
             }
         }
 
         if let (Some(from), Some(pointer)) = (self.dragging, pointer)
             && let Some(piece) = pos.board().piece_at(from)
         {
-            paint_piece(
+            self.pieces.paint(
                 painter,
                 Rect::from_center_size(pointer, Vec2::splat(size)),
                 piece,
@@ -312,8 +342,8 @@ fn paint_arrow(painter: &Painter, layout: &Layout, from: Square, to: Square) {
 
 fn paint_coordinates(painter: &Painter, layout: &Layout) {
     let size = layout.square_size();
-    let font = FontId::proportional((size * 0.17).round().max(8.0));
-    let margin = vec2(size * 0.05, size * 0.02);
+    let font = FontId::proportional((size * 0.14).round().max(8.0));
+    let margin = vec2(size * 0.03, size * 0.01);
     for i in 0..8 {
         for (square, align) in [
             (layout.square(0, i), Align2::LEFT_TOP),
@@ -331,35 +361,11 @@ fn paint_coordinates(painter: &Painter, layout: &Layout) {
     }
 }
 
-/// Dibuja la pieza con las figuras Unicode de la fuente: la maciza da el color y,
-/// en las blancas, la hueca dibuja el contorno encima.
-fn paint_piece(painter: &Painter, rect: Rect, piece: Piece) {
-    let solid = piece.role.of(Color::Black).unicode_char();
-    // Tamaños de 4 en 4 para no llenar el atlas de glifos al redimensionar.
-    let size = (rect.width() * 0.88 / 4.0).round().max(2.0) * 4.0;
-    let glyph = |ch: char, color| {
-        let galley = painter.layout_no_wrap(ch.to_string(), FontId::proportional(size), color);
-        let bounds = galley.mesh_bounds;
-        // Centrada en horizontal y apoyada cerca del borde inferior.
-        let pos = pos2(
-            rect.center().x - bounds.center().x,
-            rect.bottom() - rect.height() * 0.13 - bounds.bottom(),
-        );
-        painter.galley(pos, galley, color);
-    };
-    if piece.color.is_white() {
-        glyph(solid, WHITE_PIECE);
-        glyph(piece.unicode_char(), BLACK_PIECE);
-    } else {
-        glyph(solid, BLACK_PIECE);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui::{self, Event, PointerButton, RawInput};
-    use shakmaty::{CastlingMode, fen::Fen};
+    use eframe::egui::{self, Event, PointerButton, RawInput, pos2};
+    use shakmaty::{CastlingMode, Piece, fen::Fen};
 
     /// Tablero de 800×800 manejado con eventos de ratón simulados.
     struct Harness {
@@ -372,7 +378,7 @@ mod tests {
     impl Harness {
         fn new(game: Game) -> Self {
             let ctx = egui::Context::default();
-            ctx.set_fonts(crate::fonts());
+            ctx.set_fonts(crate::theme::fonts());
             let mut harness = Self {
                 ctx,
                 view: BoardView::default(),

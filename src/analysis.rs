@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use eframe::egui::{self, RichText, TextEdit, Ui};
+use eframe::egui::{self, RichText, Ui};
 use shakmaty::Color;
 
 use crate::{
@@ -13,14 +13,18 @@ use crate::{
     i18n::I18n,
 };
 
+pub enum AnalysisResponse {
+    None,
+    ConfigChanged,
+    OpenSettings,
+}
+
 /// El motor solo existe mientras el análisis está activo: al pausarlo se cierra el
 /// proceso y se libera su memoria.
 #[derive(Default)]
 pub struct AnalysisView {
     engine: Option<Result<Engine, String>>,
     analysis: Analysis,
-    /// Ruta del motor mientras se edita.
-    path: String,
 }
 
 impl AnalysisView {
@@ -35,8 +39,12 @@ impl AnalysisView {
         self.analysis = Analysis::default();
     }
 
-    fn start(&mut self, config: &Config, ctx: &egui::Context) {
-        self.path.clone_from(&config.engine);
+    pub fn stop(&mut self) {
+        self.engine = None;
+        self.analysis = Analysis::default();
+    }
+
+    pub fn start(&mut self, config: &Config, ctx: &egui::Context) {
         // Se cierra el motor anterior antes de abrir otro.
         self.engine = None;
         let engine = Engine::start(Path::new(&config.engine), ctx);
@@ -46,7 +54,7 @@ impl AnalysisView {
     /// Pide el análisis de la posición actual y recoge lo último que haya calculado.
     pub fn update(&mut self, game: &Game, lines: usize) {
         if let Some(Ok(engine)) = &mut self.engine {
-            engine.analyse(game.analysis_request(lines));
+            engine.search(game.analysis_request(lines));
             self.analysis = engine.analysis();
         }
     }
@@ -64,49 +72,12 @@ impl AnalysisView {
         };
         Overlay {
             white_share: Some(white_share),
+            locked: false,
             arrow: best.and_then(|l| Some((l.best.from()?, destination(l.best)))),
         }
     }
 
-    /// Dibuja el panel. Devuelve `true` si ha cambiado `config`.
-    pub fn show(&mut self, ui: &mut Ui, i18n: &I18n, config: &mut Config) -> bool {
-        let mut changed = false;
-        self.show_summary(ui, i18n);
-
-        ui.horizontal(|ui| {
-            ui.label(i18n.tr("analysis-lines"));
-            for n in 1..=MAX_LINES {
-                changed |= ui
-                    .selectable_value(&mut config.lines, n, n.to_string())
-                    .changed();
-            }
-        });
-        ui.separator();
-
-        for line in &self.analysis.lines {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(line.score.short()).strong());
-                ui.label(&line.san);
-            });
-            ui.separator();
-        }
-
-        ui.label(i18n.tr("engine-path"));
-        let edit = ui.add(
-            TextEdit::singleline(&mut self.path)
-                .id_salt("engine-path")
-                .desired_width(f32::INFINITY),
-        );
-        let path = self.path.trim();
-        if edit.lost_focus() && !path.is_empty() && path != config.engine {
-            config.engine = path.to_owned();
-            changed = true;
-            self.start(config, ui.ctx());
-        }
-        changed
-    }
-
-    fn show_summary(&self, ui: &mut Ui, i18n: &I18n) {
+    pub fn show(&self, ui: &mut Ui, i18n: &I18n, config: &mut Config) -> AnalysisResponse {
         let error = match &self.engine {
             Some(Err(err)) => Some(i18n.tr_with("engine-error", &[("error", err.as_str().into())])),
             Some(Ok(engine)) if engine.phase() == Phase::Exited => Some(i18n.tr("engine-exited")),
@@ -114,8 +85,39 @@ impl AnalysisView {
         };
         if let Some(error) = error {
             ui.colored_label(ui.visuals().error_fg_color, error);
-            return;
+            return if ui.button(i18n.tr("action-settings")).clicked() {
+                AnalysisResponse::OpenSettings
+            } else {
+                AnalysisResponse::None
+            };
         }
+        self.show_summary(ui, i18n);
+
+        let mut response = AnalysisResponse::None;
+        ui.horizontal(|ui| {
+            ui.label(i18n.tr("analysis-lines"));
+            for n in 1..=MAX_LINES {
+                if ui
+                    .selectable_value(&mut config.lines, n, n.to_string())
+                    .changed()
+                {
+                    response = AnalysisResponse::ConfigChanged;
+                }
+            }
+        });
+        for line in &self.analysis.lines {
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                // Es texto, no controles: líneas a su altura natural.
+                ui.spacing_mut().interact_size.y = 0.0;
+                ui.label(RichText::new(line.score.short()).strong());
+                ui.label(&line.san);
+            });
+        }
+        response
+    }
+
+    fn show_summary(&self, ui: &mut Ui, i18n: &I18n) {
         let Some(best) = self.analysis.lines.first() else {
             ui.heading("–");
             ui.label("");

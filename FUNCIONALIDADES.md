@@ -27,6 +27,10 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - Control de tiempo opcional, o sin reloj.
 - Se puede abandonar, ofrecer tablas o empezar desde una posición FEN o editada.
 - La partida se puede pasar a análisis en cuanto termina.
+- El reloj empieza a correr después de la primera jugada. Sin reloj, el motor piensa 1 segundo por jugada.
+- Se puede retirar la última jugada propia si se juega sin reloj.
+- El motor acepta tablas si va peor, o si la posición está igualada a partir de la jugada 30.
+- Durante la partida se pueden mirar las jugadas anteriores, pero el análisis está desactivado.
 
 ## 4. Análisis en vivo
 
@@ -68,6 +72,14 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - Se traduce todo el texto de la interfaz: menús, diálogos, mensajes y las etiquetas de la revisión (imprecisión, error, error grave).
 - La notación algebraica (SAN) y el PGN siempre usan las letras inglesas (K, Q, R, B, N), como manda el estándar. Las piezas se muestran como figuras, así que no dependen del idioma.
 
+## 8. Interfaz
+
+- Barra de menús con todas las acciones y sus atajos; F1 muestra la lista de atajos.
+- Antes de perder jugadas sin guardar (partida nueva, abrir, pegar, jugar o salir) se pregunta si guardar, descartar o cancelar.
+- Los diálogos se cierran con Escape y su acción principal responde a Intro.
+- Tema claro, oscuro o el del sistema.
+- Las piezas son las figuras «cburnett» (GPLv2+), dibujadas al tamaño exacto de la casilla con `resvg`.
+
 ## Fuera de la v1 (para más adelante)
 
 - Base de datos de partidas, libro de aperturas y bases de finales (tablebases Syzygy).
@@ -81,6 +93,6 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - **Motor:** Stockfish (AUR `stockfish`), que la aplicación lanza como proceso aparte y con el que se comunica por UCI. La ruta del motor es configurable.
 - **Diálogos de archivo:** `rfd` solo con el feature `xdg-portal`.
 - **Portapapeles:** `egui-winit` con el feature `smithay-clipboard`. El feature `clipboard` de `eframe` no se usa porque trae X11.
-- **Ajustes:** la ruta del motor, el número de líneas y el idioma se guardan en `~/.config/ajedrez/ajedrez.conf` (líneas `clave = valor`).
+- **Ajustes:** la ruta del motor, el número de líneas, el idioma, el tema y las últimas opciones de juego se guardan en `~/.config/ajedrez/ajedrez.conf` (líneas `clave = valor`).
 - **Idiomas:** `fluent` / `fluent-bundle` con archivos `.ftl`.
 - **Consumo de memoria:** el mínimo posible. No se debe cargar ningún recurso innecesario.

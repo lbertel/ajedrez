@@ -46,6 +46,8 @@ pub enum FileEvent {
     WriteFailed(io::Error),
     /// El destino tiene varias partidas y guardar una las borraría.
     ManyGames,
+    /// Se ha cerrado el diálogo sin elegir nada.
+    Cancelled,
 }
 
 #[derive(Default)]
@@ -110,7 +112,7 @@ impl Files {
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => {
                 self.pending = None;
-                None
+                Some(FileEvent::Cancelled)
             }
         }
     }

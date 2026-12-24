@@ -1,8 +1,11 @@
 //! Lista de jugadas con variantes y comentarios.
 
-use eframe::egui::{Align, RichText, ScrollArea, Ui};
+use eframe::egui::{Align, RichText, ScrollArea, Ui, vec2};
 
-use crate::game::{Game, NodeId, ROOT, Token};
+use crate::{
+    game::{Game, NodeId, ROOT, Token},
+    theme::secondary,
+};
 
 const INDENT: f32 = 12.0;
 
@@ -38,7 +41,10 @@ impl MovesView {
                 }
                 for block in blocks(game) {
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
+                        let spacing = ui.spacing_mut();
+                        spacing.item_spacing.x = 2.0;
+                        spacing.button_padding = vec2(6.0, 2.0);
+                        spacing.interact_size.y = 24.0;
                         ui.add_space(block.depth as f32 * INDENT);
                         for token in block.tokens {
                             match token {
@@ -53,7 +59,7 @@ impl MovesView {
                                     }
                                 }
                                 Token::Comment(text) => {
-                                    ui.label(RichText::new(text).weak());
+                                    ui.label(secondary(ui, text));
                                 }
                                 Token::OpenVariation | Token::CloseVariation => {}
                             }

@@ -1,7 +1,7 @@
 //! Motor UCI como proceso aparte.
 //!
 //! Un hilo lee la salida del motor y deja el último análisis en un estado compartido de
-//! tamaño fijo. Las órdenes se dan desde la interfaz, que llama a `analyse` en cada cuadro.
+//! tamaño fijo. Las órdenes se dan desde la interfaz, que llama a `search` en cada cuadro.
 
 use std::{
     io::{self, BufRead, BufReader, Write},
@@ -9,7 +9,7 @@ use std::{
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use eframe::egui;
@@ -81,6 +81,10 @@ struct Shared {
     /// Falso desde que se pide parar: lo que llegue ya es de una posición anterior.
     accept: bool,
     analysis: Analysis,
+    /// Jugada elegida al terminar la búsqueda, y cuándo llegó.
+    best: Option<(Move, Instant)>,
+    /// Nombre que da el propio motor.
+    name: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -88,7 +92,10 @@ pub struct Request {
     pub position: Chess,
     /// Orden `position` completa, con las jugadas previas para detectar repeticiones.
     pub command: String,
-    pub lines: usize,
+    /// Órdenes `setoption`, una por línea.
+    pub options: String,
+    /// Orden `go` con sus límites.
+    pub go: String,
 }
 
 pub struct Engine {
@@ -113,6 +120,8 @@ impl Engine {
             position: Chess::default(),
             accept: false,
             analysis: Analysis::default(),
+            best: None,
+            name: None,
         }));
         // Desde aquí, si algo falla, `Drop` cierra el proceso.
         let mut engine = Self {
@@ -129,9 +138,9 @@ impl Engine {
         Ok(engine)
     }
 
-    /// Hace que el motor analice `target`, o que pare si es `None`. Se puede llamar en
+    /// Hace que el motor busque en `target`, o que pare si es `None`. Se puede llamar en
     /// cada cuadro: solo envía órdenes cuando algo ha cambiado.
-    pub fn analyse(&mut self, target: Option<Request>) {
+    pub fn search(&mut self, target: Option<Request>) {
         let shared = Arc::clone(&self.shared);
         let mut shared = lock(&shared);
         match shared.phase {
@@ -139,6 +148,7 @@ impl Engine {
             Phase::Searching => {
                 if self.current.is_some() && self.current != target {
                     shared.accept = false;
+                    shared.best = None;
                     shared.analysis = Analysis::default();
                     self.current = None;
                     self.send("stop");
@@ -149,15 +159,14 @@ impl Engine {
                 if self.current == target {
                     return;
                 }
+                shared.best = None;
                 shared.analysis = Analysis::default();
                 if let Some(request) = &target {
                     shared.phase = Phase::Searching;
                     shared.accept = true;
                     shared.position = request.position.clone();
-                    let orders = format!(
-                        "setoption name MultiPV value {}\n{}\ngo infinite",
-                        request.lines, request.command
-                    );
+                    let orders =
+                        format!("{}\n{}\n{}", request.options, request.command, request.go);
                     self.send(&orders);
                 }
                 self.current = target;
@@ -167,6 +176,15 @@ impl Engine {
 
     pub fn phase(&self) -> Phase {
         lock(&self.shared).phase
+    }
+
+    /// Resultado de la última búsqueda pedida, si ya ha terminado. Solo se entrega una vez.
+    pub fn take_best(&self) -> Option<(Move, Instant)> {
+        lock(&self.shared).best.take()
+    }
+
+    pub fn name(&self) -> Option<String> {
+        lock(&self.shared).name.clone()
     }
 
     pub fn analysis(&self) -> Analysis {
@@ -195,7 +213,21 @@ fn read_output(stdout: ChildStdout, shared: &Mutex<Shared>, ctx: &egui::Context)
         let Ok(line) = line else { break };
         let mut shared = lock(shared);
         match line.split_whitespace().next() {
-            Some("readyok") | Some("bestmove") => {
+            Some("id") => {
+                if let Some(name) = line.strip_prefix("id name ") {
+                    shared.name = Some(name.trim().to_owned());
+                }
+            }
+            Some("readyok" | "bestmove") => {
+                if shared.accept
+                    && let Some(uci) = line.strip_prefix("bestmove ")
+                {
+                    let mv = uci.split_whitespace().next().and_then(|uci| {
+                        let uci = uci.parse::<UciMove>().ok()?;
+                        uci.to_move(&shared.position).ok()
+                    });
+                    shared.best = mv.map(|mv| (mv, Instant::now()));
+                }
                 shared.phase = Phase::Idle;
                 drop(shared);
                 ctx.request_repaint();
@@ -302,7 +334,6 @@ mod tests {
     use super::*;
     use crate::{config, game::Game};
     use shakmaty::{CastlingMode, Square, fen::Fen};
-    use std::time::Instant;
 
     fn position(fen: &str) -> Chess {
         let fen: Fen = fen.parse().unwrap();
@@ -357,7 +388,7 @@ mod tests {
     fn wait(engine: &mut Engine, request: &Request, done: impl Fn(&Analysis) -> bool) -> Analysis {
         let start = Instant::now();
         loop {
-            engine.analyse(Some(request.clone()));
+            engine.search(Some(request.clone()));
             let analysis = engine.analysis();
             if done(&analysis) {
                 return analysis;
@@ -385,14 +416,14 @@ mod tests {
         let mate = Game::from_position(position("7k/8/6K1/8/8/8/8/R7 w - - 0 1"))
             .analysis_request(1)
             .unwrap();
-        engine.analyse(Some(mate.clone()));
-        engine.analyse(Some(start));
+        engine.search(Some(mate.clone()));
+        engine.search(Some(start));
         let analysis = wait(&mut engine, &mate, |a| !a.lines.is_empty());
         assert_eq!(analysis.lines[0].best.to(), Square::A8);
         assert_eq!(analysis.lines[0].score.short(), "#1");
         assert_eq!(analysis.lines[0].san, "1. Ra8#");
 
-        engine.analyse(None);
+        engine.search(None);
         let start = Instant::now();
         while engine.phase() != Phase::Idle {
             assert!(start.elapsed() < Duration::from_secs(5));

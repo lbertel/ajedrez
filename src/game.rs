@@ -73,11 +73,14 @@ pub enum Token<'a> {
     CloseVariation,
 }
 
-/// Partida como árbol de jugadas. Los nodos se guardan seguidos y nunca se borran.
+/// Partida como árbol de jugadas. Los nodos se guardan seguidos; al
+/// quitar uno se desconecta de su padre, sin mover los demás.
 pub struct Game {
     nodes: Vec<Node>,
     current: NodeId,
     status: Status,
+    /// Cambia cada vez que se modifica la partida, para saber si está guardada.
+    revision: u64,
     /// Cabeceras del PGN, sin `FEN` ni `SetUp`, que salen de la posición inicial.
     pub headers: Vec<(String, String)>,
 }
@@ -92,6 +95,7 @@ impl Game {
             nodes: vec![Node::new(None, None, start)],
             current: ROOT,
             status: Status::Stalemate,
+            revision: 0,
             headers: Vec::new(),
         };
         game.status = game.status_at(ROOT);
@@ -127,7 +131,7 @@ impl Game {
     }
 
     pub fn has_moves(&self) -> bool {
-        self.nodes.len() > 1
+        !self.nodes[ROOT].children.is_empty()
     }
 
     pub fn last_move(&self) -> Option<Move> {
@@ -141,6 +145,14 @@ impl Game {
     pub fn header(&self, name: &str) -> Option<&str> {
         let header = self.headers.iter().find(|(key, _)| key == name);
         header.map(|(_, value)| value.as_str())
+    }
+
+    pub fn set_header(&mut self, name: &str, value: &str) {
+        self.revision += 1;
+        match self.headers.iter_mut().find(|(key, _)| key == name) {
+            Some(header) => value.clone_into(&mut header.1),
+            None => self.headers.push((name.to_owned(), value.to_owned())),
+        }
     }
 
     /// Jugadas legales de la pieza situada en `from`; ninguna si la partida ha terminado.
@@ -185,7 +197,31 @@ impl Game {
         self.nodes
             .push(Node::new(Some(parent), Some((mv, san)), after));
         self.nodes[parent].children.push(id);
+        self.revision += 1;
         Some(id)
+    }
+
+    /// Quita `node` y todo lo que sigue. Si la posición actual estaba ahí, vuelve a la anterior.
+    pub fn remove(&mut self, node: NodeId) {
+        let Some(parent) = self.nodes[node].parent else {
+            return;
+        };
+        if self.line_to(self.current).any(|id| id == node) {
+            self.go_to(parent);
+        }
+        let parent = &mut self.nodes[parent];
+        parent.children.retain(|&child| child != node);
+        parent.visited = parent.visited.filter(|&child| child != node);
+        self.revision += 1;
+    }
+
+    /// FEN de la posición actual.
+    pub fn fen(&self) -> String {
+        Fen::from_position(self.position(), EnPassantMode::Legal).to_string()
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Petición de análisis de la posición actual; `None` si la partida ha terminado.
@@ -193,10 +229,15 @@ impl Game {
         if self.status.is_over() {
             return None;
         }
+        let options = format!("setoption name MultiPV value {lines}");
+        Some(self.search_request(self.current, options, "go infinite".to_owned()))
+    }
+
+    pub fn search_request(&self, node: NodeId, options: String, go: String) -> Request {
         let fen = Fen::from_position(self.start(), EnPassantMode::Legal);
         let mut command = format!("position fen {fen} moves");
         let mut path: Vec<Move> = self
-            .line_to(self.current)
+            .line_to(node)
             .filter_map(|id| self.nodes[id].mv.map(|(mv, _)| mv))
             .collect();
         path.reverse();
@@ -205,11 +246,12 @@ impl Game {
             mv.to_uci(CastlingMode::Standard)
                 .append_to_string(&mut command);
         }
-        Some(Request {
-            position: self.position().clone(),
+        Request {
+            position: self.position_at(node).clone(),
             command,
-            lines,
-        })
+            options,
+            go,
+        }
     }
 
     pub fn can_undo(&self) -> bool {

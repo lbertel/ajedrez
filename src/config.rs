@@ -2,6 +2,10 @@
 
 use std::{env, fs, io, path::PathBuf};
 
+use eframe::egui::ThemePreference;
+
+use crate::play::{MAX_ELO, MAX_LEVEL, MIN_ELO, Settings, Side, Strength, TimeControl};
+
 pub const DEFAULT_ENGINE: &str = "/usr/bin/stockfish";
 pub const MAX_LINES: usize = 5;
 
@@ -12,6 +16,9 @@ pub struct Config {
     pub lines: usize,
     /// Código del idioma elegido; `None` para usar el del sistema.
     pub language: Option<String>,
+    pub theme: ThemePreference,
+    /// Últimas opciones usadas para jugar contra el motor.
+    pub play: Settings,
 }
 
 impl Default for Config {
@@ -20,6 +27,8 @@ impl Default for Config {
             engine: DEFAULT_ENGINE.to_owned(),
             lines: 3,
             language: None,
+            theme: ThemePreference::System,
+            play: Settings::default(),
         }
     }
 }
@@ -55,6 +64,26 @@ impl Config {
                     }
                 }
                 "language" if !value.is_empty() => config.language = Some(value.to_owned()),
+                "theme" => {
+                    config.theme = match value {
+                        "light" => ThemePreference::Light,
+                        "dark" => ThemePreference::Dark,
+                        _ => ThemePreference::System,
+                    }
+                }
+                "play-side" => {
+                    config.play.side = match value {
+                        "black" => Side::Black,
+                        "random" => Side::Random,
+                        _ => Side::White,
+                    }
+                }
+                "play-strength" => {
+                    if let Some(strength) = parse_strength(value) {
+                        config.play.strength = strength;
+                    }
+                }
+                "play-time" => config.play.time = parse_time(value),
                 _ => {}
             }
         }
@@ -63,11 +92,49 @@ impl Config {
 
     fn to_text(&self) -> String {
         let mut text = format!("engine = {}\nlines = {}\n", self.engine, self.lines);
+        let theme = match self.theme {
+            ThemePreference::Light => "light",
+            ThemePreference::Dark => "dark",
+            ThemePreference::System => "system",
+        };
+        let side = match self.play.side {
+            Side::White => "white",
+            Side::Black => "black",
+            Side::Random => "random",
+        };
+        let strength = match self.play.strength {
+            Strength::Level(level) => format!("level {level}"),
+            Strength::Elo(elo) => format!("elo {elo}"),
+        };
+        let time = match self.play.time {
+            Some(time) => format!("{}+{}", time.base, time.increment),
+            None => "none".to_owned(),
+        };
+        text.push_str(&format!(
+            "theme = {theme}\nplay-side = {side}\nplay-strength = {strength}\nplay-time = {time}\n"
+        ));
         if let Some(language) = &self.language {
             text.push_str(&format!("language = {language}\n"));
         }
         text
     }
+}
+
+fn parse_strength(value: &str) -> Option<Strength> {
+    let (kind, number) = value.split_once(' ')?;
+    let number: u16 = number.trim().parse().ok()?;
+    match kind {
+        "level" => Some(Strength::Level(number.min(MAX_LEVEL.into()) as u8)),
+        "elo" => Some(Strength::Elo(number.clamp(MIN_ELO, MAX_ELO))),
+        _ => None,
+    }
+}
+
+fn parse_time(value: &str) -> Option<TimeControl> {
+    let (base, increment) = value.split_once('+')?;
+    let base: u32 = base.trim().parse().ok()?;
+    let increment = increment.trim().parse().ok()?;
+    (base > 0).then_some(TimeControl { base, increment })
 }
 
 fn path() -> Option<PathBuf> {
@@ -92,6 +159,15 @@ mod tests {
             engine: "/opt/mi motor=1".to_owned(),
             lines: 5,
             language: Some("es".to_owned()),
+            theme: ThemePreference::Dark,
+            play: Settings {
+                side: Side::Random,
+                strength: Strength::Elo(1800),
+                time: Some(TimeControl {
+                    base: 180,
+                    increment: 2,
+                }),
+            },
         };
         assert_eq!(Config::parse(&config.to_text()), config);
     }

@@ -10,6 +10,8 @@ eframe = { version = "0.38.1", default-features = false, features = ["glow", "wa
 egui-winit = { version = "0.38.1", default-features = false, features = ["smithay-clipboard"] }
 fluent-bundle = "0.16.0"
 pgn-reader = "0.29.2"
+# Solo dibuja las piezas: sin texto ni imágenes incrustadas.
+resvg = { version = "0.51.0", default-features = false }
 # Diálogos de archivo solo a través del portal xdg, sin GTK.
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 shakmaty = "0.30.3"
