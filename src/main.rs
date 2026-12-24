@@ -3,6 +3,7 @@ mod app;
 mod board;
 mod config;
 mod dialogs;
+mod editor;
 mod engine;
 mod files;
 mod game;

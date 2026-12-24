@@ -11,7 +11,7 @@ use crate::{
     pieces::Pieces,
 };
 
-const LIGHT: Color32 = Color32::from_rgb(0xec, 0xd9, 0xb9);
+pub const LIGHT: Color32 = Color32::from_rgb(0xec, 0xd9, 0xb9);
 const DARK: Color32 = Color32::from_rgb(0xae, 0x89, 0x68);
 const LAST_MOVE: Color32 = Color32::from_rgba_unmultiplied_const(0xc8, 0xc8, 0x20, 0x70);
 const SELECTED: Color32 = Color32::from_rgba_unmultiplied_const(0x30, 0x90, 0x40, 0x90);
@@ -73,16 +73,7 @@ impl BoardView {
     /// Dibuja el tablero en el espacio disponible y devuelve la jugada elegida, si la hay.
     pub fn show(&mut self, ui: &mut Ui, game: &Game, overlay: &Overlay) -> Option<Move> {
         let bar = overlay.white_share.map_or(0.0, |_| BAR_WIDTH + BAR_GAP);
-        let available = ui.available_size() - vec2(bar, 0.0);
-        let side = available.min_elem().max(80.0);
-        let area = Rect::from_center_size(
-            ui.available_rect_before_wrap().center() + vec2(bar / 2.0, 0.0),
-            Vec2::splat((side / 8.0).floor() * 8.0),
-        );
-        // Alineado con los píxeles, para que las piezas se vean nítidas.
-        let scale = ui.pixels_per_point();
-        let min = (area.min.to_vec2() * scale).round() / scale;
-        let area = Rect::from_min_size(min.to_pos2(), area.size());
+        let area = board_area(ui, bar);
         if overlay.locked {
             self.reset();
         }
@@ -192,10 +183,7 @@ impl BoardView {
         let pos = game.position();
         let size = layout.square_size();
 
-        for square in Square::ALL {
-            let color = if square.is_light() { LIGHT } else { DARK };
-            painter.rect_filled(layout.rect(square), 0.0, color);
-        }
+        paint_squares(painter, layout);
         if let Some(mv) = game.last_move() {
             for square in [mv.from(), Some(destination(mv))].into_iter().flatten() {
                 painter.rect_filled(layout.rect(square), 0.0, LAST_MOVE);
@@ -267,13 +255,29 @@ fn promotion_squares(to: Square) -> impl Iterator<Item = (Square, Role)> {
         .filter_map(move |(i, role)| Some((to.offset(step * i as i32)?, role)))
 }
 
-struct Layout {
-    area: Rect,
-    flipped: bool,
+/// Cuadrado más grande que cabe en el espacio disponible, centrado y dejando `left`
+/// puntos libres a su izquierda.
+pub fn board_area(ui: &Ui, left: f32) -> Rect {
+    let available = ui.available_size() - vec2(left, 0.0);
+    let side = available.min_elem().max(80.0);
+    let area = Rect::from_center_size(
+        ui.available_rect_before_wrap().center() + vec2(left / 2.0, 0.0),
+        Vec2::splat((side / 8.0).floor() * 8.0),
+    );
+    // Alineado con los píxeles, para que las piezas se vean nítidas.
+    let scale = ui.pixels_per_point();
+    let min = (area.min.to_vec2() * scale).round() / scale;
+    Rect::from_min_size(min.to_pos2(), area.size())
+}
+
+/// Correspondencia entre las casillas y la pantalla.
+pub struct Layout {
+    pub area: Rect,
+    pub flipped: bool,
 }
 
 impl Layout {
-    fn square_size(&self) -> f32 {
+    pub fn square_size(&self) -> f32 {
         self.area.width() / 8.0
     }
 
@@ -286,13 +290,13 @@ impl Layout {
         }
     }
 
-    fn square_at(&self, pos: Pos2) -> Option<Square> {
+    pub fn square_at(&self, pos: Pos2) -> Option<Square> {
         let p = (pos - self.area.min) / self.square_size();
         let inside = (0.0..8.0).contains(&p.x) && (0.0..8.0).contains(&p.y);
         inside.then(|| self.square(p.x as u32, p.y as u32))
     }
 
-    fn rect(&self, square: Square) -> Rect {
+    pub fn rect(&self, square: Square) -> Rect {
         let square = if self.flipped {
             square.rotate_180()
         } else {
@@ -340,7 +344,14 @@ fn paint_arrow(painter: &Painter, layout: &Layout, from: Square, to: Square) {
     polygon(vec![neck + head, end, neck - head]);
 }
 
-fn paint_coordinates(painter: &Painter, layout: &Layout) {
+pub fn paint_squares(painter: &Painter, layout: &Layout) {
+    for square in Square::ALL {
+        let color = if square.is_light() { LIGHT } else { DARK };
+        painter.rect_filled(layout.rect(square), 0.0, color);
+    }
+}
+
+pub fn paint_coordinates(painter: &Painter, layout: &Layout) {
     let size = layout.square_size();
     let font = FontId::proportional((size * 0.14).round().max(8.0));
     let margin = vec2(size * 0.03, size * 0.01);

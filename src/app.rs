@@ -10,13 +10,14 @@ use eframe::egui::{
     Layout, MenuBar, Modifiers, Panel, Rect, RichText, Ui, UiBuilder, ViewportCommand, vec2,
 };
 use fluent_bundle::FluentValue;
-use shakmaty::Color;
+use shakmaty::{Chess, Color, EnPassantMode, Position, fen::Fen};
 
 use crate::{
     analysis::{AnalysisResponse, AnalysisView},
     board::{BoardView, Overlay},
     config::Config,
     dialogs::{self, PlayForm, SettingsForm, Unsaved},
+    editor::{After, Editor, EditorResponse},
     files::{FileEvent, Files, Source},
     game::{Game, NodeId, ROOT, Status},
     i18n::I18n,
@@ -52,6 +53,7 @@ enum Command {
     Paste,
     CopyFen,
     CopyPgn,
+    Edit,
     Settings,
     Previous,
     Next,
@@ -63,7 +65,7 @@ enum Command {
 }
 
 impl Command {
-    const ALL: [Command; 18] = [
+    const ALL: [Command; 19] = [
         Command::New,
         Command::Play,
         Command::Open,
@@ -75,6 +77,7 @@ impl Command {
         Command::Paste,
         Command::CopyFen,
         Command::CopyPgn,
+        Command::Edit,
         Command::Settings,
         Command::Previous,
         Command::Next,
@@ -97,6 +100,7 @@ impl Command {
             Command::Paste => "action-paste",
             Command::CopyFen => "action-copy-fen",
             Command::CopyPgn => "action-copy-pgn",
+            Command::Edit => "action-edit",
             Command::Settings => "action-settings",
             Command::Previous => "action-previous",
             Command::Next => "action-next",
@@ -122,6 +126,7 @@ impl Command {
             // Llega como `Event::Paste`, no como tecla.
             Command::Paste => ctrl(Key::V),
             Command::CopyFen | Command::CopyPgn => return None,
+            Command::Edit => plain(Key::E),
             Command::Settings => ctrl(Key::Comma),
             Command::Previous => plain(Key::ArrowLeft),
             Command::Next => plain(Key::ArrowRight),
@@ -142,6 +147,11 @@ enum Action {
     Play {
         settings: Settings,
         from_current: bool,
+    },
+    /// Usar la posición del editor.
+    Use {
+        position: Chess,
+        after: After,
     },
     Quit,
 }
@@ -167,6 +177,8 @@ pub struct App {
     saved_revision: u64,
     /// Partida contra el motor, en curso o recién terminada.
     versus: Option<Match>,
+    /// Presente mientras se edita la posición; la partida no cambia hasta terminar.
+    editor: Option<Editor>,
     board: BoardView,
     analysis: AnalysisView,
     moves: MovesView,
@@ -198,6 +210,7 @@ impl App {
             saved_revision: game.revision(),
             game,
             versus: None,
+            editor: None,
             board: BoardView::default(),
             analysis: AnalysisView::default(),
             moves: MovesView::default(),
@@ -233,7 +246,7 @@ impl App {
         Panel::top("menu").show(ui, |ui| self.menu(ui));
         Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
 
-        if self.versus.is_none() {
+        if self.versus.is_none() && self.editor.is_none() {
             self.analysis.update(&self.game, self.config.lines);
         }
         Panel::right("side")
@@ -255,7 +268,19 @@ impl App {
     }
 
     fn is_enabled(&self, command: Command) -> bool {
+        if self.editor.is_some() {
+            return matches!(
+                command,
+                Command::Quit
+                    | Command::Paste
+                    | Command::CopyFen
+                    | Command::Settings
+                    | Command::Flip
+                    | Command::Shortcuts
+            );
+        }
         match command {
+            Command::Edit => !self.is_playing() && !self.files.is_busy(),
             Command::Open | Command::Save => !self.files.is_busy(),
             Command::Undo => match &self.versus {
                 Some(versus) => versus.can_take_back(&self.game),
@@ -275,14 +300,7 @@ impl App {
         }
         match command {
             Command::New => self.request(Action::New, ctx),
-            Command::Play => {
-                let can_use_current = *self.game.position() != *Game::new().position()
-                    && !self.game.status().is_over();
-                self.dialog = Some(Dialog::Play(PlayForm::new(
-                    self.config.play,
-                    can_use_current,
-                )));
-            }
+            Command::Play => self.open_play(false),
             Command::Open => self.request(Action::Open, ctx),
             Command::Save => self.save(None, ctx),
             Command::Quit => self.request(Action::Quit, ctx),
@@ -310,12 +328,32 @@ impl App {
             // La respuesta llega como `Event::Paste`.
             Command::Paste => ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
             Command::CopyFen => {
-                ctx.copy_text(self.game.fen());
-                self.info("notice-copied-fen", &[]);
+                let fen = match &self.editor {
+                    None => Ok(self.game.fen()),
+                    Some(editor) => editor.position().map(|position| {
+                        Fen::from_position(&position, EnPassantMode::Legal).to_string()
+                    }),
+                };
+                match fen {
+                    Ok(fen) => {
+                        ctx.copy_text(fen);
+                        self.info("notice-copied-fen", &[]);
+                    }
+                    Err(problems) => self.error(problems[0], &[]),
+                }
             }
             Command::CopyPgn => {
                 ctx.copy_text(pgn::write_game(&self.game));
                 self.info("notice-copied-pgn", &[]);
+            }
+            Command::Edit => {
+                let setup = self.game.position().to_setup(EnPassantMode::PseudoLegal);
+                let mut editor = Editor::new(&setup);
+                editor.resume_analysis = self.analysis.is_active();
+                self.analysis.stop();
+                self.board.reset();
+                self.notice = None;
+                self.editor = Some(editor);
             }
             Command::Settings => self.open_settings(),
             Command::Flip => self.board.flip(),
@@ -342,10 +380,58 @@ impl App {
                 settings,
                 from_current,
             } => self.start_match(settings, from_current, ctx),
+            Action::Use { position, after } => {
+                let resume = self.close_editor();
+                self.set_game(Game::from_position(position));
+                self.after_edit(after, resume, ctx);
+            }
             Action::Quit => {
                 self.quitting = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
+        }
+    }
+
+    fn open_play(&mut self, from_current: bool) {
+        let can_use_current =
+            *self.game.position() != *Game::new().position() && !self.game.status().is_over();
+        let mut form = PlayForm::new(self.config.play, can_use_current);
+        form.from_current = from_current && can_use_current;
+        self.dialog = Some(Dialog::Play(form));
+    }
+
+    fn finish_edit(&mut self, after: After, ctx: &Context) {
+        let Some(Ok(position)) = self.editor.as_ref().map(Editor::position) else {
+            return;
+        };
+        if position == *self.game.position() {
+            // Sin cambios se conserva la partida, con sus jugadas.
+            let resume = self.close_editor();
+            self.versus = None;
+            self.after_edit(after, resume, ctx);
+        } else {
+            // El editor sigue abierto hasta que se acepte perder la partida.
+            self.request(Action::Use { position, after }, ctx);
+        }
+    }
+
+    fn cancel_edit(&mut self, ctx: &Context) {
+        if self.close_editor() {
+            self.analysis.start(&self.config, ctx);
+        }
+    }
+
+    /// Devuelve si el análisis estaba activo antes de editar.
+    fn close_editor(&mut self) -> bool {
+        self.notice = None;
+        self.editor.take().is_some_and(|e| e.resume_analysis)
+    }
+
+    fn after_edit(&mut self, after: After, resume_analysis: bool, ctx: &Context) {
+        match after {
+            After::Nothing if !resume_analysis => {}
+            After::Nothing | After::Analyze => self.analysis.start(&self.config, ctx),
+            After::Play => self.open_play(true),
         }
     }
 
@@ -360,6 +446,7 @@ impl App {
         self.saved_revision = game.revision();
         self.game = game;
         self.versus = None;
+        self.editor = None;
         self.board.reset();
         self.moves = MovesView::default();
         self.notice = None;
@@ -518,6 +605,17 @@ impl App {
             })
         });
         if let Some(text) = pasted {
+            if let Some(editor) = &mut self.editor {
+                // En el editor vale cualquier FEN, aunque la posición no sea válida.
+                match text.trim().parse::<Fen>() {
+                    Ok(fen) => {
+                        editor.load(fen.as_setup());
+                        self.notice = None;
+                    }
+                    Err(_) => self.error("error-paste-fen", &[]),
+                }
+                return;
+            }
             self.request(Action::Paste(text), ui.ctx());
         }
     }
@@ -537,6 +635,7 @@ impl App {
                 &[
                     &[Command::Undo, Command::Redo],
                     &[Command::CopyFen, Command::CopyPgn, Command::Paste],
+                    &[Command::Edit],
                     &[Command::Settings],
                 ],
             ),
@@ -588,6 +687,7 @@ impl App {
     fn status_bar(&self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let status = match &self.versus {
+                _ if self.editor.is_some() => self.i18n.tr("edit-title"),
                 Some(versus) if versus.ending().is_none() => {
                     if versus.is_human_turn(&self.game) {
                         self.i18n.tr("status-your-turn")
@@ -617,6 +717,17 @@ impl App {
 
     fn side_panel(&mut self, ui: &mut Ui) {
         ui.add_space(4.0);
+        if let Some(editor) = &mut self.editor {
+            match editor.show_panel(ui, &self.i18n) {
+                EditorResponse::None => return,
+                EditorResponse::Flip => self.board.flip(),
+                EditorResponse::CopyFen => self.run(Command::CopyFen, ui.ctx()),
+                EditorResponse::Cancel => self.cancel_edit(ui.ctx()),
+                EditorResponse::Finish(after) => self.finish_edit(after, ui.ctx()),
+            }
+            ui.request_repaint();
+            return;
+        }
         // La navegación va abajo, siempre en el mismo sitio.
         Panel::bottom("navigation").show(ui, |ui| self.navigation(ui));
         if self.versus.is_some() {
@@ -784,6 +895,10 @@ impl App {
     }
 
     fn board_area(&mut self, ui: &mut Ui) {
+        if let Some(editor) = &mut self.editor {
+            editor.show_board(ui, self.board.bottom().is_black());
+            return;
+        }
         // Los jugadores van pegados al tablero, y el conjunto centrado.
         let mut area = ui.available_rect_before_wrap();
         if self.versus.is_some() {
@@ -1151,6 +1266,40 @@ mod tests {
         let ending = h.app.versus.as_ref().and_then(Match::ending);
         assert!(matches!(ending, Some(Ending::EngineFailed(_))));
         assert_eq!(h.app.board.bottom(), Color::Black);
+    }
+
+    #[test]
+    fn editor_keeps_the_game_until_it_is_accepted() {
+        let mut h = Harness::new();
+        h.play_e4();
+        let ctx = h.ctx.clone();
+        h.command(Command::Edit);
+        assert!(h.app.editor.is_some());
+        // Sin cambios, la partida sigue igual.
+        h.app.finish_edit(After::Nothing, &ctx);
+        assert!(h.app.editor.is_none() && h.app.game.has_moves());
+
+        h.command(Command::Edit);
+        h.paste("no es un fen");
+        assert!(h.app.notice.as_ref().is_some_and(|n| n.is_error));
+        h.paste("8/8/8/8/8/8/8/K7 w - - 0 1");
+        h.app.finish_edit(After::Play, &ctx);
+        assert!(h.app.dialog.is_none() && h.app.editor.is_some());
+        h.command(Command::New);
+        assert!(h.app.editor.is_some() && h.app.dialog.is_none());
+
+        // Hay jugadas sin guardar: pregunta, y al cancelar se sigue editando.
+        h.paste("4k3/8/8/8/8/8/8/4K2R w K - 0 1");
+        h.app.finish_edit(After::Play, &ctx);
+        assert!(matches!(h.app.dialog, Some(Dialog::Unsaved(_))));
+        h.press(plain(Key::Escape));
+        assert!(h.app.editor.is_some() && h.app.game.has_moves());
+
+        h.app.saved_revision = h.app.game.revision();
+        h.app.finish_edit(After::Play, &ctx);
+        assert!(h.app.editor.is_none());
+        assert_eq!(h.app.game.fen(), "4k3/8/8/8/8/8/8/4K2R w K - 0 1");
+        assert!(matches!(&h.app.dialog, Some(Dialog::Play(form)) if form.from_current));
     }
 
     #[test]

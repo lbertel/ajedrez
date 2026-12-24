@@ -126,3 +126,27 @@ reason-resignation = Por abandono
 reason-time = Por tiempo
 reason-time-draw = Se acabó el tiempo, pero el rival no puede dar mate
 reason-agreement = Por acuerdo
+
+action-edit = Editar posición
+action-done = Listo
+action-analyze = Analizar
+
+edit-title = Editar posición
+edit-tool-move = Mover
+edit-tool-erase = Borrar
+edit-hint = Elige una pieza y haz clic en el tablero, o arrástrala. El clic derecho quita piezas.
+edit-initial = Posición inicial
+edit-clear = Vaciar tablero
+edit-turn = Mueven
+edit-castling-white = Enroque blanco
+edit-castling-black = Enroque negro
+edit-castling-disabled = El rey y la torre tienen que estar en su casilla inicial.
+edit-en-passant = Captura al paso
+edit-en-passant-none = Ninguna
+edit-en-passant-disabled = Ningún peón puede capturar al paso en esta posición.
+edit-error-kings = Tiene que haber un rey de cada color.
+edit-error-pawns = No puede haber peones en la primera ni en la última fila.
+edit-error-check = El bando que no mueve está en jaque.
+edit-error-impossible-check = Ese jaque no puede darse en una partida.
+edit-error-material = Hay más piezas de las posibles.
+error-paste-fen = El portapapeles no contiene un FEN.

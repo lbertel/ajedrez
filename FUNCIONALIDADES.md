@@ -16,6 +16,9 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - Botones para vaciar el tablero, poner la posición inicial y girar el tablero.
 - Configurar a quién le toca mover, los derechos de enroque y la casilla de captura al paso.
 - Validar la posición antes de salir del modo edición: un rey de cada color, ningún peón en la primera ni en la última fila y que el bando que no mueve no esté en jaque.
+  - Tampoco se aceptan más piezas de las posibles ni jaques que no pueden darse en una partida, porque el motor puede fallar con ellos.
+- Un clic coloca la pieza elegida, arrastrar la mueve y el clic derecho la quita. También se puede pegar un FEN, aunque su posición no sea válida, para corregirla.
+- La partida no cambia hasta terminar la edición; si la posición queda igual, se conserva con sus jugadas.
 - Desde la posición editada se puede:
   - analizarla con el motor (análisis en vivo, sección 4);
   - jugar contra Stockfish a partir de ella (sección 3);

@@ -126,3 +126,27 @@ reason-resignation = By resignation
 reason-time = On time
 reason-time-draw = Time ran out, but the opponent cannot checkmate
 reason-agreement = By agreement
+
+action-edit = Edit position
+action-done = Done
+action-analyze = Analyze
+
+edit-title = Edit position
+edit-tool-move = Move
+edit-tool-erase = Erase
+edit-hint = Choose a piece and click on the board, or drag it. Right-click removes pieces.
+edit-initial = Initial position
+edit-clear = Clear board
+edit-turn = To move
+edit-castling-white = White castling
+edit-castling-black = Black castling
+edit-castling-disabled = The king and the rook must be on their initial squares.
+edit-en-passant = En passant
+edit-en-passant-none = None
+edit-en-passant-disabled = No pawn can capture en passant in this position.
+edit-error-kings = There must be one king of each color.
+edit-error-pawns = There cannot be pawns on the first or last rank.
+edit-error-check = The side not to move is in check.
+edit-error-impossible-check = That check cannot happen in a game.
+edit-error-material = There are more pieces than possible.
+error-paste-fen = The clipboard does not contain a FEN.
