@@ -74,6 +74,7 @@ menu-help = Ayuda
 moves-empty = Todavía no hay jugadas.
 moves-empty-hint = Mueve una pieza, abre un PGN o juega contra el motor.
 player-human = Jugador
+captured-hint = Valor de las piezas capturadas: { $value }
 
 play-title = Jugar contra el motor
 play-side = Juegas con

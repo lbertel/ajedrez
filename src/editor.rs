@@ -12,10 +12,10 @@ use shakmaty::{
 };
 
 use crate::{
-    board::{LIGHT, Layout, board_area, paint_coordinates, paint_squares},
+    board::{Layout, board_area, paint_coordinates, paint_squares},
     i18n::I18n,
     pieces::Pieces,
-    theme::{primary_button, secondary},
+    theme::{BoardColors, primary_button, secondary},
 };
 
 const PALETTE: [Role; 6] = [
@@ -316,7 +316,7 @@ impl Editor {
         // Con mate o ahogado no hay nada que jugar ni que analizar.
         let playable = position.is_ok_and(|position| !position.is_game_over());
         ui.horizontal_wrapped(|ui| {
-            let done = primary_button(i18n.tr("action-done"));
+            let done = primary_button(ui, i18n.tr("action-done"));
             if ui.add_enabled(valid, done).clicked() {
                 response = EditorResponse::Finish(After::Nothing);
             }
@@ -356,7 +356,7 @@ impl Editor {
                     }
                     let painter = ui.painter();
                     // Fondo de casilla clara: se ven bien los dos colores en ambos temas.
-                    painter.rect_filled(rect, 4.0, LIGHT);
+                    painter.rect_filled(rect, 4.0, BoardColors::get(ui.ctx()).light);
                     let accent = ui.visuals().selection.bg_fill;
                     if self.tool == Tool::Place(piece) {
                         let stroke = Stroke::new(3.0, accent);

@@ -2,15 +2,17 @@
 
 use std::{
     path::Path,
+    sync::mpsc::Receiver,
     time::{Duration, Instant},
 };
 
 use eframe::egui::{
     self, Align, Button, CentralPanel, Color32, Context, Event, Frame, Key, KeyboardShortcut,
-    Layout, MenuBar, Modifiers, Panel, Rect, RichText, Ui, UiBuilder, ViewportCommand, vec2,
+    Label, Layout, MenuBar, Modifiers, Panel, Rect, RichText, Sense, Ui, UiBuilder, Vec2,
+    ViewportCommand, vec2,
 };
 use fluent_bundle::FluentValue;
-use shakmaty::{Chess, Color, EnPassantMode, Position, fen::Fen};
+use shakmaty::{Chess, Color, EnPassantMode, Position, Role, fen::Fen};
 
 use crate::{
     analysis::{AnalysisResponse, AnalysisView},
@@ -23,15 +25,21 @@ use crate::{
     i18n::I18n,
     moves::MovesView,
     pgn::{self, Entry, ReadError},
+    pieces::Pieces,
     play::{Ending, Match, Settings, format_time},
     review::{Limit, Review, ReviewResponse, graph_height},
-    theme::{primary_button, secondary},
+    system_theme::{self, Palette},
+    theme::{self, BoardColors, primary_button, secondary},
 };
 
 /// Por debajo de este tiempo el reloj avisa con color.
 const LOW_TIME: Duration = Duration::from_secs(20);
-/// Alto de la franja con el nombre y el reloj de un jugador.
-const STRIP_HEIGHT: f32 = 44.0;
+/// Alto de la franja con el nombre, las capturas y el reloj de un jugador.
+const STRIP_HEIGHT: f32 = 50.0;
+/// Lado de las piezas capturadas.
+const CAPTURED_SIZE: f32 = 22.0;
+/// Separación entre las capturadas iguales, que se solapan.
+const CAPTURED_STEP: f32 = 10.0;
 
 const fn plain(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::NONE, key)
@@ -186,6 +194,8 @@ pub struct App {
     /// Presente mientras se edita la posición; la partida no cambia hasta terminar.
     editor: Option<Editor>,
     board: BoardView,
+    /// Figuras pequeñas para las piezas capturadas.
+    captured: Pieces,
     analysis: AnalysisView,
     /// Revisión de la partida, en curso o terminada.
     review: Option<Review>,
@@ -198,6 +208,9 @@ pub struct App {
     /// Se ha confirmado la salida.
     quitting: bool,
     config: Config,
+    /// Colores del escritorio y avisos de sus cambios.
+    palette: Option<Palette>,
+    palette_changes: Option<Receiver<Palette>>,
     i18n: I18n,
 }
 
@@ -220,6 +233,7 @@ impl App {
             versus: None,
             editor: None,
             board: BoardView::default(),
+            captured: Pieces::default(),
             analysis: AnalysisView::default(),
             review: None,
             moves: MovesView::default(),
@@ -229,13 +243,31 @@ impl App {
             notice: None,
             quitting: false,
             config,
+            palette: None,
+            palette_changes: None,
             i18n,
         }
+    }
+
+    /// Toma los colores del tema del escritorio y sigue sus cambios.
+    pub fn follow_system_theme(&mut self, ctx: &Context) {
+        self.palette = Palette::load();
+        self.palette_changes = Some(system_theme::watch(ctx, self.palette));
+        self.apply_theme(ctx);
+    }
+
+    fn apply_theme(&self, ctx: &Context) {
+        theme::apply_colors(ctx, self.config.theme, self.palette.as_ref());
     }
 
     /// Lo que no depende de dibujar: también se ejecuta con la ventana oculta.
     fn tick(&mut self, ctx: &Context) {
         self.poll_files(ctx);
+        let changes = self.palette_changes.as_ref();
+        if let Some(palette) = changes.and_then(|changes| changes.try_iter().last()) {
+            self.palette = Some(palette);
+            self.apply_theme(ctx);
+        }
         if let Some(review) = &mut self.review
             && review.update(&self.game)
         {
@@ -835,7 +867,7 @@ impl App {
             let play = if self.analysis.is_active() || self.review.is_some() {
                 Button::new(text)
             } else {
-                primary_button(text)
+                primary_button(ui, text)
             };
             if ui.add(play).clicked() {
                 self.run(Command::Play, ui.ctx());
@@ -905,7 +937,7 @@ impl App {
                 } else {
                     "action-analyze-game"
                 };
-                if ui.add(primary_button(i18n.tr(key))).clicked() {
+                if ui.add(primary_button(ui, i18n.tr(key))).clicked() {
                     clicked = Some(main);
                 }
                 let review = Button::new(i18n.tr(Command::Review.key()));
@@ -962,40 +994,6 @@ impl App {
             editor.show_board(ui, self.board.bottom().is_black());
             return;
         }
-        // Los jugadores van pegados al tablero, y el conjunto centrado.
-        let mut area = ui.available_rect_before_wrap();
-        if self.versus.is_some() {
-            let side = area.width().min(area.height() - 2.0 * STRIP_HEIGHT);
-            area = Rect::from_center_size(area.center(), vec2(side, side + 2.0 * STRIP_HEIGHT));
-            let bottom = self.board.bottom();
-            let (top_strip, rest) = area.split_top_bottom_at_y(area.top() + STRIP_HEIGHT);
-            let (board, bottom_strip) = rest.split_top_bottom_at_y(rest.bottom() - STRIP_HEIGHT);
-            for (rect, color) in [(top_strip, !bottom), (bottom_strip, bottom)] {
-                ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-                    self.player_strip(ui, color);
-                });
-            }
-            area = board;
-        }
-        if let Some(review) = &self.review {
-            // Pegada al tablero, con el conjunto centrado.
-            let height = graph_height(area) + 8.0;
-            let side = (area.width() - BAR_SPACE).min(area.height() - height);
-            let size = vec2(side + BAR_SPACE, side + height);
-            area = Rect::from_center_size(area.center(), size);
-            let (board, graph) = area.split_top_bottom_at_y(area.top() + side);
-            area = board;
-            let graph = graph.with_min_y(graph.top() + 8.0);
-            let target = ui
-                .scope_builder(UiBuilder::new().max_rect(graph), |ui| {
-                    review.show_graph(ui, &self.game)
-                })
-                .inner;
-            if let Some(node) = target {
-                self.go_to(node);
-                ui.request_repaint();
-            }
-        }
         let overlay = match &self.versus {
             Some(versus) => Overlay {
                 locked: !versus.can_move(&self.game),
@@ -1013,6 +1011,39 @@ impl App {
                 }
             }
         };
+        // Los jugadores y la gráfica van pegados al tablero, y el conjunto centrado.
+        let area = ui.available_rect_before_wrap();
+        let bar = overlay.white_share.map_or(0.0, |_| BAR_SPACE);
+        let graph = self
+            .review
+            .as_ref()
+            .map_or(0.0, |_| graph_height(area) + 8.0);
+        let extra = 2.0 * STRIP_HEIGHT + graph;
+        let side = (area.width() - bar).min(area.height() - extra);
+        let area = Rect::from_center_size(area.center(), vec2(side + bar, side + extra));
+        let (top_strip, rest) = area.split_top_bottom_at_y(area.top() + STRIP_HEIGHT);
+        let (area, rest) = rest.split_top_bottom_at_y(rest.top() + side);
+        let (bottom_strip, graph) = rest.split_top_bottom_at_y(rest.top() + STRIP_HEIGHT);
+        self.captured.prepare(ui.ctx(), CAPTURED_SIZE);
+        let bottom = self.board.bottom();
+        for (rect, color) in [(top_strip, !bottom), (bottom_strip, bottom)] {
+            let rect = rect.with_min_x(rect.left() + bar);
+            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                self.player_strip(ui, color);
+            });
+        }
+        if let Some(review) = &self.review {
+            let graph = graph.with_min_y(graph.top() + 8.0);
+            let target = ui
+                .scope_builder(UiBuilder::new().max_rect(graph), |ui| {
+                    review.show_graph(ui, &self.game)
+                })
+                .inner;
+            if let Some(node) = target {
+                self.go_to(node);
+                ui.request_repaint();
+            }
+        }
         let chosen = ui
             .scope_builder(UiBuilder::new().max_rect(area), |ui| {
                 self.board.show(ui, &self.game, &overlay)
@@ -1029,28 +1060,33 @@ impl App {
         }
     }
 
-    /// Nombre y reloj de un jugador, junto a su lado del tablero.
-    fn player_strip(&self, ui: &mut Ui, color: Color) {
-        let Some(versus) = &self.versus else {
-            return;
-        };
-        ui.horizontal_centered(|ui| {
-            let name = if color == versus.human() {
+    fn player_name(&self, color: Color) -> String {
+        if let Some(versus) = &self.versus {
+            return if color == versus.human() {
                 self.i18n.tr("player-human")
             } else {
                 versus.engine_name().to_owned()
             };
-            ui.label(RichText::new(name).strong().size(16.0));
-            let Some(clock) = versus.clock() else {
-                return;
-            };
-            let left = clock.left(color, Instant::now());
-            let running = clock.is_running(color);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        }
+        self.game
+            .header(color.fold_wb("White", "Black"))
+            .filter(|name| !matches!(*name, "" | "?"))
+            .map_or_else(
+                || self.i18n.tr(color.fold_wb("side-white", "side-black")),
+                str::to_owned,
+            )
+    }
+
+    /// Franja de un jugador: el nombre, debajo lo que ha capturado, y el reloj a la derecha.
+    fn player_strip(&self, ui: &mut Ui, color: Color) {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some(clock) = self.versus.as_ref().and_then(Match::clock) {
+                let left = clock.left(color, Instant::now());
+                let running = clock.is_running(color);
                 let visuals = ui.visuals();
                 let (fill, text) = match (running, left < LOW_TIME) {
                     (true, true) => (Color32::from_rgb(0xb0, 0x2a, 0x2a), Color32::WHITE),
-                    (true, false) => (visuals.selection.bg_fill, Color32::WHITE),
+                    (true, false) => (visuals.selection.bg_fill, visuals.selection.stroke.color),
                     _ => (visuals.faint_bg_color, visuals.text_color()),
                 };
                 Frame::new()
@@ -1060,7 +1096,52 @@ impl App {
                     .show(ui, |ui| {
                         ui.label(RichText::new(format_time(left)).size(20.0).color(text));
                     });
+            }
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.add_space(2.0);
+                let name = RichText::new(self.player_name(color)).strong().size(15.0);
+                ui.add(Label::new(name).truncate());
+                self.captured_row(ui, color);
             });
+        });
+    }
+
+    /// Piezas que ha capturado `color`, agrupadas por tipo, y la suma de su valor.
+    fn captured_row(&self, ui: &mut Ui, color: Color) {
+        let roles = self.game.captured_by(color);
+        if roles.is_empty() {
+            return;
+        }
+        let value: u32 = roles.iter().map(|&role| piece_value(role)).sum();
+        // Posición de cada pieza: las iguales se solapan.
+        let mut x = 0.0;
+        let mut offsets = Vec::with_capacity(roles.len());
+        for (i, role) in roles.iter().enumerate() {
+            if i > 0 {
+                let same = roles[i - 1] == *role;
+                x += if same { CAPTURED_STEP } else { CAPTURED_SIZE };
+            }
+            offsets.push(x);
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = CAPTURED_SIZE;
+            let size = vec2(x + CAPTURED_SIZE + 4.0, CAPTURED_SIZE);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+            // Fondo de casilla: las figuras negras no se verían sobre un tema oscuro.
+            let painter = ui.painter();
+            painter.rect_filled(rect, 4.0, BoardColors::get(ui.ctx()).dark);
+            for (&role, x) in roles.iter().zip(offsets) {
+                let min = rect.min + vec2(x + 2.0, 0.0);
+                let rect = Rect::from_min_size(min, Vec2::splat(CAPTURED_SIZE));
+                self.captured.paint(painter, rect, role.of(!color));
+            }
+            let hint = self
+                .i18n
+                .tr_with("captured-hint", &[("value", value.into())]);
+            response.on_hover_text(hint.as_str());
+            ui.label(RichText::new(value.to_string()).strong())
+                .on_hover_text(hint);
         });
     }
 
@@ -1081,7 +1162,7 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Title(self.i18n.tr("app-title")));
         }
         self.config.theme = form.theme;
-        ctx.set_theme(form.theme);
+        self.apply_theme(ctx);
         let engine = form.engine.trim();
         if engine != self.config.engine {
             engine.clone_into(&mut self.config.engine);
@@ -1228,6 +1309,17 @@ fn status_key(status: Status) -> &'static str {
         Status::InsufficientMaterial => "status-insufficient-material",
         Status::ThreefoldRepetition => "status-threefold-repetition",
         Status::FiftyMoves => "status-fifty-moves",
+    }
+}
+
+/// Valor habitual de una pieza, en peones.
+fn piece_value(role: Role) -> u32 {
+    match role {
+        Role::Pawn => 1,
+        Role::Knight | Role::Bishop => 3,
+        Role::Rook => 5,
+        Role::Queen => 9,
+        Role::King => 0,
     }
 }
 
@@ -1422,6 +1514,27 @@ mod tests {
         assert!(h.app.review.is_some() && !h.app.is_reviewing());
         h.app.set_game(Game::new());
         assert!(h.app.review.is_none());
+    }
+
+    #[test]
+    fn follows_the_desktop_theme_only_when_asked() {
+        let mut h = Harness::new();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        h.app.palette_changes = Some(receiver);
+        let nord = system_theme::tests::sample("nord");
+        let latte = system_theme::tests::sample("latte");
+        let panel = |h: &Harness| h.ctx.global_style().visuals.panel_fill;
+        for palette in [nord, latte] {
+            sender.send(palette).unwrap();
+            h.frame(vec![]);
+            h.frame(vec![]);
+            assert_eq!(panel(&h), palette.base);
+        }
+        h.app.config.theme = egui::ThemePreference::Dark;
+        sender.send(nord).unwrap();
+        h.frame(vec![]);
+        h.frame(vec![]);
+        assert_eq!(panel(&h), egui::Visuals::dark().panel_fill);
     }
 
     #[test]

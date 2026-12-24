@@ -57,7 +57,7 @@ fn buttons(
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         // Intro acepta, salvo si hay un control con el foco que la use para lo suyo.
         let enter = !ui.egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(Key::Enter));
-        let button = ui.add_enabled(enabled, primary_button(i18n.tr(accept)));
+        let button = ui.add_enabled(enabled, primary_button(ui, i18n.tr(accept)));
         if button.clicked() || (enter && enabled) {
             answer = Some(Ok(()));
         }

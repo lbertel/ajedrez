@@ -13,6 +13,7 @@ mod pgn;
 mod pieces;
 mod play;
 mod review;
+mod system_theme;
 mod theme;
 
 use eframe::egui::ViewportBuilder;
@@ -37,8 +38,9 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             theme::apply(&cc.egui_ctx);
-            cc.egui_ctx.set_theme(config.theme);
-            Ok(Box::new(App::new(config, i18n)))
+            let mut app = App::new(config, i18n);
+            app.follow_system_theme(&cc.egui_ctx);
+            Ok(Box::new(app))
         }),
     )
 }

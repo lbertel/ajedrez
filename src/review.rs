@@ -340,7 +340,7 @@ impl Review {
                 "action-annotate"
             };
             if ui
-                .add_enabled(!self.annotated, primary_button(i18n.tr(key)))
+                .add_enabled(!self.annotated, primary_button(ui, i18n.tr(key)))
                 .on_hover_text(i18n.tr("review-annotate-hint"))
                 .clicked()
             {

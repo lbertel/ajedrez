@@ -59,7 +59,9 @@ impl MovesView {
                                         move_label(game, node, numbered, depth, mark);
                                     numbered = false;
                                     // Sobre el fondo de la jugada actual no se leería el color.
-                                    if let Some(mark) = mark.filter(|_| node != current) {
+                                    if node == current {
+                                        text = text.color(ui.visuals().selection.stroke.color);
+                                    } else if let Some(mark) = mark {
                                         text = text.color(mark.color(ui.visuals().dark_mode));
                                     }
                                     let label = ui.selectable_label(node == current, text);

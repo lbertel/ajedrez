@@ -9,6 +9,8 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
   - La triple repetición y los 50 movimientos dan tablas automáticamente, sin reclamarlas; también el material insuficiente.
 - Muestra la última jugada, el jaque y las casillas a las que se puede mover la pieza.
 - Permite deshacer y rehacer jugadas.
+- Junto al nombre de cada jugador se ven las piezas que ha capturado y la suma de su valor (peón 1, caballo y alfil 3, torre 5, dama 9).
+  - Corresponden a la posición que se está mirando y se cuentan desde la posición inicial de la partida.
 
 ## 2. Editor de posición
 
@@ -84,6 +86,8 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - Antes de perder jugadas sin guardar (partida nueva, abrir, pegar, jugar o salir) se pregunta si guardar, descartar o cancelar.
 - Los diálogos se cierran con Escape y su acción principal responde a Intro.
 - Tema claro, oscuro o el del sistema.
+  - El del sistema toma los colores del escritorio (Nord, Catppuccin Frappé o cualquier otro que se añada), también para el tablero, y cambia al momento con el comando `tema`.
+  - El nombre del tema se lee de `~/.local/state/tema` y sus colores de `~/.local/share/temas/paleta`. Si no existen, se usa el claro o el oscuro.
 - Las piezas son las figuras «cburnett» (GPLv2+), dibujadas al tamaño exacto de la casilla con `resvg`.
 
 ## Fuera de la v1 (para más adelante)

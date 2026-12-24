@@ -9,10 +9,9 @@ use shakmaty::{Color, File, Move, Position, Rank, Role, Square};
 use crate::{
     game::{Game, destination},
     pieces::Pieces,
+    theme::BoardColors,
 };
 
-pub const LIGHT: Color32 = Color32::from_rgb(0xec, 0xd9, 0xb9);
-const DARK: Color32 = Color32::from_rgb(0xae, 0x89, 0x68);
 const LAST_MOVE: Color32 = Color32::from_rgba_unmultiplied_const(0xc8, 0xc8, 0x20, 0x70);
 const SELECTED: Color32 = Color32::from_rgba_unmultiplied_const(0x30, 0x90, 0x40, 0x90);
 const CHECK: Color32 = Color32::from_rgba_unmultiplied_const(0xe0, 0x20, 0x20, 0xa0);
@@ -21,7 +20,6 @@ const DIM: Color32 = Color32::from_black_alpha(0x80);
 
 const PROMOTIONS: [Role; 4] = [Role::Queen, Role::Knight, Role::Rook, Role::Bishop];
 
-const ARROW: Color32 = Color32::from_rgba_unmultiplied_const(0x20, 0x60, 0xc0, 0xb0);
 const BAR_WHITE: Color32 = Color32::from_rgb(0xf0, 0xf0, 0xf0);
 const BAR_BLACK: Color32 = Color32::from_rgb(0x40, 0x40, 0x40);
 const BAR_WIDTH: f32 = 16.0;
@@ -225,8 +223,10 @@ impl BoardView {
             painter.rect_filled(layout.area, 0.0, DIM);
             for (square, role) in promotion_squares(to) {
                 let rect = layout.rect(square);
-                painter.rect_filled(rect, 0.0, LIGHT);
-                painter.rect_stroke(rect, 0.0, Stroke::new(1.0, DARK), StrokeKind::Inside);
+                let colors = BoardColors::get(painter.ctx());
+                painter.rect_filled(rect, 0.0, colors.light);
+                let stroke = Stroke::new(1.0, colors.dark);
+                painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
                 self.pieces.paint(painter, rect, role.of(pos.turn()));
             }
         }
@@ -336,7 +336,8 @@ fn paint_arrow(painter: &Painter, layout: &Layout, from: Square, to: Square) {
     let neck = end - direction * size * 0.4;
     let (shaft, head) = (side * size * 0.07, side * size * 0.2);
     // El asta y la punta se tocan sin superponerse: el color es translúcido.
-    let polygon = |points| painter.add(Shape::convex_polygon(points, ARROW, Stroke::NONE));
+    let color = BoardColors::get(painter.ctx()).arrow;
+    let polygon = |points| painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
     polygon(vec![
         start + shaft,
         neck + shaft,
@@ -347,13 +348,19 @@ fn paint_arrow(painter: &Painter, layout: &Layout, from: Square, to: Square) {
 }
 
 pub fn paint_squares(painter: &Painter, layout: &Layout) {
+    let colors = BoardColors::get(painter.ctx());
     for square in Square::ALL {
-        let color = if square.is_light() { LIGHT } else { DARK };
+        let color = if square.is_light() {
+            colors.light
+        } else {
+            colors.dark
+        };
         painter.rect_filled(layout.rect(square), 0.0, color);
     }
 }
 
 pub fn paint_coordinates(painter: &Painter, layout: &Layout) {
+    let colors = BoardColors::get(painter.ctx());
     let size = layout.square_size();
     let font = FontId::proportional((size * 0.14).round().max(8.0));
     let margin = vec2(size * 0.03, size * 0.01);
@@ -362,7 +369,11 @@ pub fn paint_coordinates(painter: &Painter, layout: &Layout) {
             (layout.square(0, i), Align2::LEFT_TOP),
             (layout.square(i, 7), Align2::RIGHT_BOTTOM),
         ] {
-            let color = if square.is_light() { DARK } else { LIGHT };
+            let color = if square.is_light() {
+                colors.dark
+            } else {
+                colors.light
+            };
             let label = if align == Align2::LEFT_TOP {
                 square.rank().char()
             } else {

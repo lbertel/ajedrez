@@ -74,6 +74,7 @@ menu-help = Help
 moves-empty = No moves yet.
 moves-empty-hint = Move a piece, open a PGN or play against the engine.
 player-human = Player
+captured-hint = Value of the captured pieces: { $value }
 
 play-title = Play against the engine
 play-side = You play

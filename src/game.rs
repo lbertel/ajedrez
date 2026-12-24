@@ -1,8 +1,8 @@
 //! Partida en curso: posiciones, jugadas, deshacer y rehacer.
 
 use shakmaty::{
-    CastlingMode, CastlingSide, Chess, Color, EnPassantMode, Move, Position, Square, fen::Fen,
-    san::SanPlus,
+    CastlingMode, CastlingSide, Chess, Color, EnPassantMode, Move, Position, Role, Square,
+    fen::Fen, san::SanPlus,
 };
 
 use crate::engine::Request;
@@ -132,6 +132,18 @@ impl Game {
 
     pub fn has_moves(&self) -> bool {
         !self.nodes[ROOT].children.is_empty()
+    }
+
+    /// Piezas que ha capturado `color` hasta la posición actual, de menor a mayor valor.
+    pub fn captured_by(&self, color: Color) -> Vec<Role> {
+        let path = std::iter::successors(Some(self.current), |&id| self.nodes[id].parent);
+        let mut roles: Vec<Role> = path
+            // Tras la jugada le toca al otro bando.
+            .filter(|&id| self.nodes[id].after.turn() != color)
+            .filter_map(|id| self.move_at(id)?.capture())
+            .collect();
+        roles.sort_unstable();
+        roles
     }
 
     pub fn last_move(&self) -> Option<Move> {
@@ -618,5 +630,19 @@ mod tests {
             .collect();
         assert_eq!(roles.len(), 4);
         assert!(roles.contains(&Role::Knight));
+    }
+
+    #[test]
+    fn captured_pieces_follow_the_current_position() {
+        // Una captura normal, una al paso y otra en una variante.
+        let pgn = "1. e4 d5 2. exd5 (2. Nc3 dxe4) 2... Qxd5 3. a4 h6 4. a5 b5 5. axb6 *";
+        let mut game = crate::pgn::read_game(pgn.as_bytes(), 0).unwrap().game;
+        game.go_to(ROOT);
+        assert!(game.captured_by(Color::White).is_empty());
+        game.go_to_end();
+        assert_eq!(game.captured_by(Color::White), [Role::Pawn, Role::Pawn]);
+        assert_eq!(game.captured_by(Color::Black), [Role::Pawn]);
+        game.undo();
+        assert_eq!(game.captured_by(Color::White), [Role::Pawn]);
     }
 }
