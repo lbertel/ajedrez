@@ -150,3 +150,25 @@ edit-error-check = El bando que no mueve está en jaque.
 edit-error-impossible-check = Ese jaque no puede darse en una partida.
 edit-error-material = Hay más piezas de las posibles.
 error-paste-fen = El portapapeles no contiene un FEN.
+
+action-review = Revisar partida…
+action-start-review = Revisar
+action-annotate = Anotar partida
+action-close-review = Cerrar revisión
+
+review-title = Revisar partida
+review-text = El motor analiza cada jugada de la línea principal y señala los errores.
+review-by-depth = Por profundidad
+review-by-time = Por tiempo
+review-depth-hint = Más profundidad es más fiable, pero tarda más.
+review-time-hint = Por jugada. En total, unos { $time } minutos.
+review-progress = Revisando la partida: { $done } de { $total }
+review-accuracy = Precisión
+review-inaccuracy = Imprecisión
+review-mistake = Error
+review-blunder = Error grave
+review-best = Mejor ({ $score }): { $line }
+review-hint = Elige una jugada marcada para ver qué había mejor.
+review-annotate-hint = Añade a la partida los errores, las evaluaciones y las mejores jugadas, para guardarlos en el PGN.
+review-annotated = Partida anotada
+notice-annotated = Anotaciones añadidas. Guarda la partida para conservarlas.

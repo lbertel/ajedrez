@@ -14,9 +14,9 @@ use shakmaty::{Chess, Color, EnPassantMode, Position, fen::Fen};
 
 use crate::{
     analysis::{AnalysisResponse, AnalysisView},
-    board::{BoardView, Overlay},
+    board::{BAR_SPACE, BoardView, Overlay},
     config::Config,
-    dialogs::{self, PlayForm, SettingsForm, Unsaved},
+    dialogs::{self, PlayForm, ReviewForm, SettingsForm, Unsaved},
     editor::{After, Editor, EditorResponse},
     files::{FileEvent, Files, Source},
     game::{Game, NodeId, ROOT, Status},
@@ -24,6 +24,7 @@ use crate::{
     moves::MovesView,
     pgn::{self, Entry, ReadError},
     play::{Ending, Match, Settings, format_time},
+    review::{Limit, Review, ReviewResponse, graph_height},
     theme::{primary_button, secondary},
 };
 
@@ -61,11 +62,12 @@ enum Command {
     End,
     Flip,
     Analysis,
+    Review,
     Shortcuts,
 }
 
 impl Command {
-    const ALL: [Command; 19] = [
+    const ALL: [Command; 20] = [
         Command::New,
         Command::Play,
         Command::Open,
@@ -85,6 +87,7 @@ impl Command {
         Command::End,
         Command::Flip,
         Command::Analysis,
+        Command::Review,
         Command::Shortcuts,
     ];
 
@@ -108,6 +111,7 @@ impl Command {
             Command::End => "action-end-position",
             Command::Flip => "action-flip",
             Command::Analysis => "action-analysis",
+            Command::Review => "action-review",
             Command::Shortcuts => "action-shortcuts",
         }
     }
@@ -134,6 +138,7 @@ impl Command {
             Command::End => plain(Key::End),
             Command::Flip => plain(Key::F),
             Command::Analysis => plain(Key::A),
+            Command::Review => plain(Key::R),
             Command::Shortcuts => plain(Key::F1),
         })
     }
@@ -158,6 +163,7 @@ enum Action {
 
 enum Dialog {
     Play(PlayForm),
+    Review(ReviewForm),
     Settings(SettingsForm),
     Shortcuts,
     Unsaved(Action),
@@ -181,6 +187,8 @@ pub struct App {
     editor: Option<Editor>,
     board: BoardView,
     analysis: AnalysisView,
+    /// Revisión de la partida, en curso o terminada.
+    review: Option<Review>,
     moves: MovesView,
     files: Files,
     /// Revisión que se está guardando y qué hacer después.
@@ -213,6 +221,7 @@ impl App {
             editor: None,
             board: BoardView::default(),
             analysis: AnalysisView::default(),
+            review: None,
             moves: MovesView::default(),
             files: Files::default(),
             saving: None,
@@ -227,6 +236,11 @@ impl App {
     /// Lo que no depende de dibujar: también se ejecuta con la ventana oculta.
     fn tick(&mut self, ctx: &Context) {
         self.poll_files(ctx);
+        if let Some(review) = &mut self.review
+            && review.update(&self.game)
+        {
+            ctx.request_repaint();
+        }
         if let Some(versus) = &mut self.versus {
             let now = Instant::now();
             if versus.update(&mut self.game, now) {
@@ -263,6 +277,10 @@ impl App {
         self.versus.as_ref().is_some_and(|v| v.ending().is_none())
     }
 
+    fn is_reviewing(&self) -> bool {
+        self.review.as_ref().is_some_and(Review::is_running)
+    }
+
     fn is_modified(&self) -> bool {
         self.game.has_moves() && self.game.revision() != self.saved_revision
     }
@@ -280,7 +298,8 @@ impl App {
             );
         }
         match command {
-            Command::Edit => !self.is_playing() && !self.files.is_busy(),
+            Command::Edit => !self.is_playing() && !self.is_reviewing() && !self.files.is_busy(),
+            Command::Review => self.game.has_moves() && !self.is_playing() && !self.is_reviewing(),
             Command::Open | Command::Save => !self.files.is_busy(),
             Command::Undo => match &self.versus {
                 Some(versus) => versus.can_take_back(&self.game),
@@ -289,7 +308,7 @@ impl App {
             Command::Redo => self.versus.is_none() && self.game.can_redo(),
             Command::Previous | Command::Start => self.game.can_undo(),
             Command::Next | Command::End => self.game.can_redo(),
-            Command::Analysis => !self.is_playing(),
+            Command::Analysis => !self.is_playing() && !self.is_reviewing(),
             _ => true,
         }
     }
@@ -358,6 +377,11 @@ impl App {
             Command::Settings => self.open_settings(),
             Command::Flip => self.board.flip(),
             Command::Analysis => self.toggle_analysis(ctx),
+            Command::Review => {
+                let positions = self.game.main_line().len();
+                let form = ReviewForm::new(self.config.review, positions);
+                self.dialog = Some(Dialog::Review(form));
+            }
             Command::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
         }
     }
@@ -447,6 +471,7 @@ impl App {
         self.game = game;
         self.versus = None;
         self.editor = None;
+        self.review = None;
         self.board.reset();
         self.moves = MovesView::default();
         self.notice = None;
@@ -471,6 +496,18 @@ impl App {
         self.versus = Some(versus);
         if self.config.play != settings {
             self.config.play = settings;
+            self.config.save();
+        }
+    }
+
+    fn start_review(&mut self, limit: Limit, ctx: &Context) {
+        self.versus = None;
+        // Un solo motor a la vez.
+        self.analysis.stop();
+        let engine = Path::new(&self.config.engine);
+        self.review = Some(Review::start(&self.game, limit, engine, ctx));
+        if self.config.review != limit {
+            self.config.review = limit;
             self.config.save();
         }
     }
@@ -648,7 +685,8 @@ impl App {
                         Command::Start,
                         Command::End,
                     ],
-                    &[Command::Flip, Command::Analysis],
+                    &[Command::Flip],
+                    &[Command::Analysis, Command::Review],
                 ],
             ),
             ("menu-help", &[&[Command::Shortcuts]]),
@@ -737,7 +775,8 @@ impl App {
         }
         ui.separator();
         if self.game.has_moves() {
-            if let Some(node) = self.moves.show(ui, &self.game) {
+            let review = self.review.as_ref();
+            if let Some(node) = self.moves.show(ui, &self.game, review) {
                 self.go_to(node);
                 ui.request_repaint();
             }
@@ -790,10 +829,10 @@ impl App {
     }
 
     fn free_panel(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            // Solo un botón destacado: con el análisis activo, el suyo ya lo está.
+        ui.horizontal_wrapped(|ui| {
+            // Solo un botón destacado: el análisis y la revisión ya tienen el suyo.
             let text = self.i18n.tr(Command::Play.key());
-            let play = if self.analysis.is_active() {
+            let play = if self.analysis.is_active() || self.review.is_some() {
                 Button::new(text)
             } else {
                 primary_button(text)
@@ -804,7 +843,10 @@ impl App {
             let analysis = Button::new(self.i18n.tr(Command::Analysis.key()))
                 .selected(self.analysis.is_active());
             self.icon_button(ui, Command::Analysis, analysis);
+            let review = Button::new(self.i18n.tr(Command::Review.key()));
+            self.icon_button(ui, Command::Review, review);
         });
+        self.review_panel(ui);
         if !self.analysis.is_active() {
             return;
         }
@@ -817,6 +859,23 @@ impl App {
             }
             AnalysisResponse::OpenSettings => self.open_settings(),
         }
+    }
+
+    fn review_panel(&mut self, ui: &mut Ui) {
+        let Some(review) = &mut self.review else {
+            return;
+        };
+        ui.separator();
+        match review.show_panel(ui, &self.game, &self.i18n) {
+            ReviewResponse::None => return,
+            ReviewResponse::Close => self.review = None,
+            ReviewResponse::Annotate => {
+                review.annotate(&mut self.game);
+                self.info("notice-annotated", &[]);
+            }
+            ReviewResponse::OpenSettings => self.open_settings(),
+        }
+        ui.request_repaint();
     }
 
     fn match_panel(&mut self, ui: &mut Ui) {
@@ -835,7 +894,7 @@ impl App {
             });
             ui.add_space(4.0);
             let mut clicked = None;
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let main = if failed {
                     Command::Settings
                 } else {
@@ -848,6 +907,10 @@ impl App {
                 };
                 if ui.add(primary_button(i18n.tr(key))).clicked() {
                     clicked = Some(main);
+                }
+                let review = Button::new(i18n.tr(Command::Review.key()));
+                if ui.add_enabled(self.game.has_moves(), review).clicked() {
+                    clicked = Some(Command::Review);
                 }
                 if ui.button(i18n.tr("action-rematch")).clicked() {
                     clicked = Some(Command::Play);
@@ -914,12 +977,41 @@ impl App {
             }
             area = board;
         }
+        if let Some(review) = &self.review {
+            // Pegada al tablero, con el conjunto centrado.
+            let height = graph_height(area) + 8.0;
+            let side = (area.width() - BAR_SPACE).min(area.height() - height);
+            let size = vec2(side + BAR_SPACE, side + height);
+            area = Rect::from_center_size(area.center(), size);
+            let (board, graph) = area.split_top_bottom_at_y(area.top() + side);
+            area = board;
+            let graph = graph.with_min_y(graph.top() + 8.0);
+            let target = ui
+                .scope_builder(UiBuilder::new().max_rect(graph), |ui| {
+                    review.show_graph(ui, &self.game)
+                })
+                .inner;
+            if let Some(node) = target {
+                self.go_to(node);
+                ui.request_repaint();
+            }
+        }
         let overlay = match &self.versus {
             Some(versus) => Overlay {
                 locked: !versus.can_move(&self.game),
                 ..Overlay::default()
             },
-            None => self.analysis.overlay(&self.game),
+            None if self.analysis.is_active() => self.analysis.overlay(&self.game),
+            None => {
+                let review = self.review.as_ref();
+                let hint = review.and_then(|review| review.hint(self.game.current()));
+                Overlay {
+                    locked: false,
+                    // La barra no desaparece en las variantes: el tablero cambiaría de tamaño.
+                    white_share: review.map(|_| hint.map_or(0.5, |(share, _)| share)),
+                    arrow: hint.and_then(|(_, arrow)| arrow),
+                }
+            }
         };
         let chosen = ui
             .scope_builder(UiBuilder::new().max_rect(area), |ui| {
@@ -1016,6 +1108,15 @@ impl App {
                             from_current: form.from_current,
                         };
                         self.request(action, ctx);
+                    }
+                    false
+                }
+            },
+            Dialog::Review(form) => match form.show(ctx, i18n) {
+                None => true,
+                Some(answer) => {
+                    if answer.is_ok() {
+                        self.start_review(form.limit(), ctx);
                     }
                     false
                 }
@@ -1300,6 +1401,27 @@ mod tests {
         assert!(h.app.editor.is_none());
         assert_eq!(h.app.game.fen(), "4k3/8/8/8/8/8/8/4K2R w K - 0 1");
         assert!(matches!(&h.app.dialog, Some(Dialog::Play(form)) if form.from_current));
+    }
+
+    #[test]
+    fn review_reports_a_broken_engine() {
+        let mut h = Harness::new();
+        h.command(Command::Review);
+        assert!(
+            h.app.dialog.is_none(),
+            "sin jugadas no hay nada que revisar"
+        );
+        h.play_e4();
+        h.command(Command::Review);
+        assert!(matches!(h.app.dialog, Some(Dialog::Review(_))));
+        h.app.dialog = None;
+        h.app.config.engine = "/no/existe".to_owned();
+        let ctx = h.ctx.clone();
+        h.app.start_review(h.app.config.review, &ctx);
+        h.frame(vec![]);
+        assert!(h.app.review.is_some() && !h.app.is_reviewing());
+        h.app.set_game(Game::new());
+        assert!(h.app.review.is_none());
     }
 
     #[test]

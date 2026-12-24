@@ -4,7 +4,10 @@ use std::{env, fs, io, path::PathBuf};
 
 use eframe::egui::ThemePreference;
 
-use crate::play::{MAX_ELO, MAX_LEVEL, MIN_ELO, Settings, Side, Strength, TimeControl};
+use crate::{
+    play::{MAX_ELO, MAX_LEVEL, MIN_ELO, Settings, Side, Strength, TimeControl},
+    review::{self, Limit},
+};
 
 pub const DEFAULT_ENGINE: &str = "/usr/bin/stockfish";
 pub const MAX_LINES: usize = 5;
@@ -19,6 +22,8 @@ pub struct Config {
     pub theme: ThemePreference,
     /// Últimas opciones usadas para jugar contra el motor.
     pub play: Settings,
+    /// Límite de la revisión automática.
+    pub review: Limit,
 }
 
 impl Default for Config {
@@ -29,6 +34,7 @@ impl Default for Config {
             language: None,
             theme: ThemePreference::System,
             play: Settings::default(),
+            review: Limit::Depth(16),
         }
     }
 }
@@ -84,6 +90,11 @@ impl Config {
                     }
                 }
                 "play-time" => config.play.time = parse_time(value),
+                "review" => {
+                    if let Some(limit) = parse_limit(value) {
+                        config.review = limit;
+                    }
+                }
                 _ => {}
             }
         }
@@ -110,6 +121,11 @@ impl Config {
             Some(time) => format!("{}+{}", time.base, time.increment),
             None => "none".to_owned(),
         };
+        let review = match self.review {
+            Limit::Depth(depth) => format!("depth {depth}"),
+            Limit::Time(ms) => format!("time {ms}"),
+        };
+        text.push_str(&format!("review = {review}\n"));
         text.push_str(&format!(
             "theme = {theme}\nplay-side = {side}\nplay-strength = {strength}\nplay-time = {time}\n"
         ));
@@ -126,6 +142,20 @@ fn parse_strength(value: &str) -> Option<Strength> {
     match kind {
         "level" => Some(Strength::Level(number.min(MAX_LEVEL.into()) as u8)),
         "elo" => Some(Strength::Elo(number.clamp(MIN_ELO, MAX_ELO))),
+        _ => None,
+    }
+}
+
+fn parse_limit(value: &str) -> Option<Limit> {
+    let (kind, number) = value.split_once(' ')?;
+    let number: u32 = number.trim().parse().ok()?;
+    match kind {
+        "depth" => Some(Limit::Depth(
+            number.clamp(review::MIN_DEPTH, review::MAX_DEPTH),
+        )),
+        "time" => Some(Limit::Time(
+            number.clamp(review::MIN_TIME, review::MAX_TIME),
+        )),
         _ => None,
     }
 }
@@ -168,6 +198,7 @@ mod tests {
                     increment: 2,
                 }),
             },
+            review: Limit::Time(750),
         };
         assert_eq!(Config::parse(&config.to_text()), config);
     }

@@ -55,7 +55,9 @@ pub struct Line {
     pub depth: u32,
     pub score: Score,
     pub best: Move,
-    /// Continuación en SAN con números de jugada.
+    /// Continuación, que empieza por `best`.
+    pub pv: Vec<Move>,
+    /// La misma en SAN con números de jugada.
     pub san: String,
 }
 
@@ -276,11 +278,12 @@ fn parse_info(text: &str, position: &Chess) -> Option<Info> {
             }
             "lowerbound" | "upperbound" | "string" => return None,
             "pv" => {
-                let (best, san) = pv_to_san(tokens, position)?;
+                let (pv, san) = pv_to_san(tokens, position)?;
                 let line = Line {
                     depth,
                     score: score?,
-                    best,
+                    best: pv[0],
+                    pv,
                     san,
                 };
                 return Some(Info { index, nps, line });
@@ -303,9 +306,12 @@ fn white_score(kind: &str, value: i32, turn: Color) -> Option<Score> {
     }
 }
 
-fn pv_to_san<'a>(moves: impl Iterator<Item = &'a str>, position: &Chess) -> Option<(Move, String)> {
+fn pv_to_san<'a>(
+    moves: impl Iterator<Item = &'a str>,
+    position: &Chess,
+) -> Option<(Vec<Move>, String)> {
     let mut pos = position.clone();
-    let mut best = None;
+    let mut pv = Vec::new();
     let mut san = String::new();
     for uci in moves.take(MAX_PLIES) {
         let Some(mv) = uci
@@ -320,13 +326,13 @@ fn pv_to_san<'a>(moves: impl Iterator<Item = &'a str>, position: &Chess) -> Opti
         }
         if pos.turn().is_white() {
             san.push_str(&format!("{}. ", pos.fullmoves()));
-        } else if best.is_none() {
+        } else if pv.is_empty() {
             san.push_str(&format!("{}… ", pos.fullmoves()));
         }
-        best.get_or_insert(mv);
+        pv.push(mv);
         SanPlus::from_move_and_play_unchecked(&mut pos, mv).append_to_string(&mut san);
     }
-    Some((best?, san))
+    (!pv.is_empty()).then_some((pv, san))
 }
 
 #[cfg(test)]

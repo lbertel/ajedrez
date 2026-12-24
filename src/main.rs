@@ -12,6 +12,7 @@ mod moves;
 mod pgn;
 mod pieces;
 mod play;
+mod review;
 mod theme;
 
 use eframe::egui::ViewportBuilder;

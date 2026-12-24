@@ -4,6 +4,7 @@ use eframe::egui::{Align, RichText, ScrollArea, Ui, vec2};
 
 use crate::{
     game::{Game, NodeId, ROOT, Token},
+    review::{Mark, Review, without_commands},
     theme::secondary,
 };
 
@@ -22,8 +23,9 @@ struct Block<'a> {
 }
 
 impl MovesView {
-    /// Dibuja la lista y devuelve la jugada en la que se ha hecho clic.
-    pub fn show(&mut self, ui: &mut Ui, game: &Game) -> Option<NodeId> {
+    /// Dibuja la lista, con las marcas de la revisión, y devuelve la jugada en la que se ha
+    /// hecho clic.
+    pub fn show(&mut self, ui: &mut Ui, game: &Game, review: Option<&Review>) -> Option<NodeId> {
         let players = [game.header("White"), game.header("Black")];
         if players.iter().any(Option::is_some) {
             let [white, black] = players.map(|name| name.unwrap_or("?"));
@@ -46,10 +48,20 @@ impl MovesView {
                         spacing.button_padding = vec2(6.0, 2.0);
                         spacing.interact_size.y = 24.0;
                         ui.add_space(block.depth as f32 * INDENT);
+                        // El número se repite al empezar y después de un comentario visible.
+                        let mut numbered = true;
                         for token in block.tokens {
                             match token {
-                                Token::Move { node, numbered } => {
-                                    let text = move_label(game, node, numbered, block.depth);
+                                Token::Move { node, .. } => {
+                                    let mark = review.and_then(|r| r.mark(node));
+                                    let depth = block.depth;
+                                    let (mut text, mark) =
+                                        move_label(game, node, numbered, depth, mark);
+                                    numbered = false;
+                                    // Sobre el fondo de la jugada actual no se leería el color.
+                                    if let Some(mark) = mark.filter(|_| node != current) {
+                                        text = text.color(mark.color(ui.visuals().dark_mode));
+                                    }
                                     let label = ui.selectable_label(node == current, text);
                                     if scroll && node == current {
                                         label.scroll_to_me(Some(Align::Center));
@@ -59,7 +71,12 @@ impl MovesView {
                                     }
                                 }
                                 Token::Comment(text) => {
-                                    ui.label(secondary(ui, text));
+                                    // Las órdenes como `[%eval 0.3]` son para programas.
+                                    let text = without_commands(text, "%");
+                                    if !text.is_empty() {
+                                        ui.label(secondary(ui, text));
+                                        numbered = true;
+                                    }
                                 }
                                 Token::OpenVariation | Token::CloseVariation => {}
                             }
@@ -71,25 +88,37 @@ impl MovesView {
     }
 }
 
-fn move_label(game: &Game, node: NodeId, numbered: bool, depth: usize) -> RichText {
+/// Texto de la jugada y su marca, sea de la revisión o ya anotada.
+fn move_label(
+    game: &Game,
+    node: NodeId,
+    numbered: bool,
+    depth: usize,
+    mark: Option<Mark>,
+) -> (RichText, Option<Mark>) {
     let mut text = game.move_text(node, numbered);
-    for nag in &game.node(node).nags {
+    let nags = &game.node(node).nags;
+    for nag in nags {
         text.push_str(nag_symbol(*nag));
     }
-    let text = RichText::new(text);
-    if depth == 0 { text.strong() } else { text }
+    let annotated = nags.iter().find_map(|&nag| Mark::from_nag(nag));
+    if let (None, Some(mark)) = (annotated, mark) {
+        text.push_str(mark.symbol());
+    }
+    let mut text = RichText::new(text);
+    if depth == 0 {
+        text = text.strong();
+    }
+    (text, mark.or(annotated))
 }
 
 /// Símbolos habituales; los demás NAG se conservan en el PGN pero no se muestran.
 fn nag_symbol(nag: u8) -> &'static str {
     match nag {
         1 => "!",
-        2 => "?",
         3 => "!!",
-        4 => "??",
         5 => "!?",
-        6 => "?!",
-        _ => "",
+        _ => Mark::from_nag(nag).map_or("", Mark::symbol),
     }
 }
 

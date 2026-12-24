@@ -12,6 +12,7 @@ use crate::{
     i18n::I18n,
     pgn::Entry,
     play::{MAX_ELO, MAX_LEVEL, MIN_ELO, Settings, Side, Strength, TimeControl},
+    review::{self, Limit},
     theme::{primary_button, secondary},
 };
 
@@ -171,6 +172,65 @@ impl PlayForm {
             });
         });
         ui.end_row();
+    }
+}
+
+pub struct ReviewForm {
+    use_time: bool,
+    depth: u32,
+    seconds: f32,
+    /// Posiciones que se van a analizar.
+    positions: usize,
+}
+
+impl ReviewForm {
+    pub fn new(limit: Limit, positions: usize) -> Self {
+        let (use_time, depth, ms) = match limit {
+            Limit::Depth(depth) => (false, depth, 500),
+            Limit::Time(ms) => (true, 16, ms),
+        };
+        Self {
+            use_time,
+            depth,
+            seconds: ms as f32 / 1000.0,
+            positions,
+        }
+    }
+
+    pub fn limit(&self) -> Limit {
+        if self.use_time {
+            Limit::Time((self.seconds * 1000.0).round() as u32)
+        } else {
+            Limit::Depth(self.depth)
+        }
+    }
+
+    pub fn show(&mut self, ctx: &Context, i18n: &I18n) -> Answer<()> {
+        dialog(ctx, &i18n.tr("review-title"), 440.0, |ui| {
+            ui.label(i18n.tr("review-text"));
+            ui.add_space(8.0);
+            ui.spacing_mut().slider_width = 260.0;
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut self.use_time, false, i18n.tr("review-by-depth"));
+                ui.radio_value(&mut self.use_time, true, i18n.tr("review-by-time"));
+            });
+            if self.use_time {
+                let range = review::MIN_TIME as f32 / 1000.0..=review::MAX_TIME as f32 / 1000.0;
+                let slider = Slider::new(&mut self.seconds, range)
+                    .step_by(0.1)
+                    .suffix(" s");
+                ui.add(slider);
+                let total = (self.seconds * self.positions as f32).ceil() as u32;
+                let time = format!("{}:{:02}", total / 60, total % 60);
+                let text = i18n.tr_with("review-time-hint", &[("time", time.into())]);
+                ui.label(secondary(ui, text));
+            } else {
+                let range = review::MIN_DEPTH..=review::MAX_DEPTH;
+                ui.add(Slider::new(&mut self.depth, range));
+                ui.label(secondary(ui, i18n.tr("review-depth-hint")));
+            }
+            buttons(ui, i18n, "action-start-review", true, |_| {})
+        })
     }
 }
 

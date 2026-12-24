@@ -384,7 +384,9 @@ pub fn write_game(game: &Game) -> String {
             Token::Comment(comment) => {
                 // El PGN no permite `}` dentro de un comentario.
                 let comment = format!("{{{}}}", comment.replace('}', ")"));
-                comment.split(' ').for_each(|word| text.word(word));
+                comment_words(&comment)
+                    .iter()
+                    .for_each(|word| text.word(word));
             }
             Token::OpenVariation => text.open(),
             Token::CloseVariation => text.close(),
@@ -394,6 +396,24 @@ pub fn write_game(game: &Game) -> String {
     out.push_str(&text.out);
     out.push('\n');
     out
+}
+
+/// Palabras de un comentario. Las órdenes como `[%eval 0.3]` van enteras, porque otros
+/// programas pueden no leerlas si se parten entre dos líneas.
+fn comment_words(comment: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    let mut in_command = false;
+    for word in comment.split(' ') {
+        match words.last_mut() {
+            Some(last) if in_command => {
+                last.push(' ');
+                last.push_str(word);
+            }
+            _ => words.push(word.to_owned()),
+        }
+        in_command = (in_command || word.contains("[%")) && !word.contains(']');
+    }
+    words
 }
 
 fn push_tag(out: &mut String, name: &str, value: &str) {
@@ -493,6 +513,19 @@ mod tests {
         let word = "ñandú".repeat(400);
         let game = load(&format!("1. e4 {{{word} fin}} *")).game;
         assert_eq!(game.node(1).comment, format!("{word} fin"));
+    }
+
+    #[test]
+    fn comment_commands_stay_on_one_line() {
+        assert_eq!(
+            comment_words("{[%eval 0.93] Bien [%clk 1:00]}"),
+            ["{[%eval 0.93]", "Bien", "[%clk 1:00]}"]
+        );
+        // Sin cerrar no se pierde nada.
+        assert_eq!(
+            comment_words("{[%eval 0.93 a}").join(" "),
+            "{[%eval 0.93 a}"
+        );
     }
 
     #[test]

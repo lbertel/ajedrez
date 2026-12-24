@@ -61,7 +61,10 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - Calcula la precisión de cada jugador.
 - Dibuja una gráfica de la evaluación a lo largo de la partida; al hacer clic en un punto, salta a esa jugada.
 - Muestra la mejor jugada que había en cada error.
-- Puede guardar las anotaciones dentro del PGN.
+- Puede guardar las anotaciones dentro del PGN: las marcas como NAG, las evaluaciones como `[%eval …]` y la mejor línea como variante.
+- Las marcas dependen de cuánto baja la probabilidad de ganar del que mueve: 5 puntos es imprecisión, 10 error y 15 error grave. La mejor jugada del motor nunca se marca.
+- La precisión usa la fórmula de Lichess.
+- Se revisa la línea principal, con un solo motor a la vez: mientras tanto el análisis en vivo está desactivado.
 
 ## 7. Idiomas
 
@@ -96,6 +99,6 @@ Aplicación gráfica en Rust para jugar y analizar partidas de ajedrez con Stock
 - **Motor:** Stockfish (AUR `stockfish`), que la aplicación lanza como proceso aparte y con el que se comunica por UCI. La ruta del motor es configurable.
 - **Diálogos de archivo:** `rfd` solo con el feature `xdg-portal`.
 - **Portapapeles:** `egui-winit` con el feature `smithay-clipboard`. El feature `clipboard` de `eframe` no se usa porque trae X11.
-- **Ajustes:** la ruta del motor, el número de líneas, el idioma, el tema y las últimas opciones de juego se guardan en `~/.config/ajedrez/ajedrez.conf` (líneas `clave = valor`).
+- **Ajustes:** la ruta del motor, el número de líneas, el idioma, el tema y las últimas opciones de juego y de revisión se guardan en `~/.config/ajedrez/ajedrez.conf` (líneas `clave = valor`).
 - **Idiomas:** `fluent` / `fluent-bundle` con archivos `.ftl`.
 - **Consumo de memoria:** el mínimo posible. No se debe cargar ningún recurso innecesario.

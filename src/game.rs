@@ -135,7 +135,7 @@ impl Game {
     }
 
     pub fn last_move(&self) -> Option<Move> {
-        self.nodes[self.current].mv.map(|(mv, _)| mv)
+        self.move_at(self.current)
     }
 
     pub fn status(&self) -> Status {
@@ -302,11 +302,24 @@ impl Game {
         std::iter::successors(Some(node), |&id| self.nodes[id].parent)
     }
 
+    /// Línea principal, desde la posición inicial.
+    pub fn main_line(&self) -> Vec<NodeId> {
+        std::iter::successors(Some(ROOT), |&id| self.nodes[id].children.first().copied()).collect()
+    }
+
     /// Última posición de la línea principal.
     pub fn main_line_end(&self) -> NodeId {
-        std::iter::successors(Some(ROOT), |&id| self.nodes[id].children.first().copied())
-            .last()
-            .unwrap_or(ROOT)
+        self.main_line().last().copied().unwrap_or(ROOT)
+    }
+
+    /// Jugada que lleva a `node`.
+    pub fn move_at(&self, node: NodeId) -> Option<Move> {
+        self.nodes[node].mv.map(|(mv, _)| mv)
+    }
+
+    /// Indica que se ha cambiado algo a través de `node_mut`.
+    pub fn touch(&mut self) {
+        self.revision += 1;
     }
 
     pub fn status_at(&self, node: NodeId) -> Status {

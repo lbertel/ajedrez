@@ -26,6 +26,8 @@ const BAR_WHITE: Color32 = Color32::from_rgb(0xf0, 0xf0, 0xf0);
 const BAR_BLACK: Color32 = Color32::from_rgb(0x40, 0x40, 0x40);
 const BAR_WIDTH: f32 = 16.0;
 const BAR_GAP: f32 = 6.0;
+/// Lo que ocupa la barra de ventaja a la izquierda del tablero.
+pub const BAR_SPACE: f32 = BAR_WIDTH + BAR_GAP;
 
 /// Lo que se añade al tablero según el modo.
 #[derive(Default)]
@@ -72,7 +74,7 @@ impl BoardView {
 
     /// Dibuja el tablero en el espacio disponible y devuelve la jugada elegida, si la hay.
     pub fn show(&mut self, ui: &mut Ui, game: &Game, overlay: &Overlay) -> Option<Move> {
-        let bar = overlay.white_share.map_or(0.0, |_| BAR_WIDTH + BAR_GAP);
+        let bar = overlay.white_share.map_or(0.0, |_| BAR_SPACE);
         let area = board_area(ui, bar);
         if overlay.locked {
             self.reset();

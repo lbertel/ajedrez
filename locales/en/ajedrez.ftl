@@ -150,3 +150,25 @@ edit-error-check = The side not to move is in check.
 edit-error-impossible-check = That check cannot happen in a game.
 edit-error-material = There are more pieces than possible.
 error-paste-fen = The clipboard does not contain a FEN.
+
+action-review = Review game…
+action-start-review = Review
+action-annotate = Annotate game
+action-close-review = Close review
+
+review-title = Review game
+review-text = The engine analyzes every move of the main line and points out the errors.
+review-by-depth = By depth
+review-by-time = By time
+review-depth-hint = More depth is more reliable, but takes longer.
+review-time-hint = Per move. About { $time } minutes in total.
+review-progress = Reviewing the game: { $done } of { $total }
+review-accuracy = Accuracy
+review-inaccuracy = Inaccuracy
+review-mistake = Mistake
+review-blunder = Blunder
+review-best = Best ({ $score }): { $line }
+review-hint = Choose a marked move to see what was better.
+review-annotate-hint = Adds the errors, evaluations and best moves to the game, to save them in the PGN.
+review-annotated = Game annotated
+notice-annotated = Annotations added. Save the game to keep them.
